@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowRight,
@@ -44,9 +44,12 @@ import { QuickLeadModal } from './components/QuickLeadModal.tsx';
 import { AiChatWidget } from './components/AiChatWidget.tsx';
 import { track } from './analytics.ts';
 import { BeforeAfterSlider } from './components/BeforeAfterSlider.tsx';
-import { BookingModal } from './components/BookingModal.tsx';
-import { ClientCabinetModal } from './components/ClientCabinetModal.tsx';
-import { AdminPanelModal } from './components/AdminPanelModal.tsx';
+// Heavy dialogs load only when opened, so the first screen stays light.
+const BookingModal = lazy(() => import('./components/BookingModal.tsx').then((m) => ({ default: m.BookingModal })));
+const ClientCabinetModal = lazy(() =>
+  import('./components/ClientCabinetModal.tsx').then((m) => ({ default: m.ClientCabinetModal })),
+);
+const AdminPanelModal = lazy(() => import('./components/AdminPanelModal.tsx').then((m) => ({ default: m.AdminPanelModal })));
 import { FloatingWhatsApp } from './components/FloatingWhatsApp.tsx';
 
 export default function App() {
@@ -1185,6 +1188,7 @@ export default function App() {
         onFullBooking={requestFullBooking}
       />
       {profile && bookingOpen && (
+        <Suspense fallback={null}>
         <BookingModal
           open={bookingOpen}
           onClose={() => setBookingOpen(false)}
@@ -1195,8 +1199,11 @@ export default function App() {
           onSuccess={(newBooking) => setClientBookings((prev) => [newBooking, ...prev])}
           onOpenCabinet={() => setCabinetOpen(true)}
         />
+        </Suspense>
       )}
 
+      {cabinetOpen && (
+      <Suspense fallback={null}>
       <ClientCabinetModal
         open={cabinetOpen}
         onClose={() => {
@@ -1215,7 +1222,11 @@ export default function App() {
           requestBooking({});
         }}
       />
+      </Suspense>
+      )}
 
+      {adminOpen && (
+      <Suspense fallback={null}>
       <AdminPanelModal
         open={adminOpen}
         onClose={() => {
@@ -1229,6 +1240,8 @@ export default function App() {
         onContentSaved={(next) => setContent(next)}
         onReviewsChanged={loadReviews}
       />
+      </Suspense>
+      )}
     </div>
   );
 }

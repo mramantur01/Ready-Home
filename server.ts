@@ -74,9 +74,15 @@ function sanitizeLoc(input: unknown, fallback: LocalizedText, maxLen = 400): Loc
   };
 }
 
+async function telegramSettings(): Promise<{ token: string; chatId: string; fromEnv: boolean }> {
+  const envToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const envChat = (process.env.TELEGRAM_CHAT_ID || '').trim();
+  if (envToken && envChat) return { token: envToken, chatId: envChat, fromEnv: true };
+  return { token: (await getSecret('telegram_token')).trim(), chatId: (await getSecret('telegram_chat')).trim(), fromEnv: false };
+}
+
 async function sendTelegramNotification(text: string): Promise<{ sent: boolean; reason?: string }> {
-  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
-  const chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
+  const { token, chatId } = await telegramSettings();
   if (!token || !chatId) {
     return { sent: false, reason: 'not_configured' };
   }
@@ -285,7 +291,8 @@ export function createApp() {
     const envConfigured = Boolean((process.env.ADMIN_PASSWORD || '').trim());
     const needsSetup = !envConfigured && !db.claimedAdminHash;
     const session = extractSession(req, ADMIN_COOKIE, 'admin');
-    const telegramConfigured = Boolean(
+    const tg = await telegramSettings();
+    const telegramConfigured = Boolean(tg.token && tg.chatId) || Boolean(
       (process.env.TELEGRAM_BOT_TOKEN || '').trim() && (process.env.TELEGRAM_CHAT_ID || '').trim(),
     );
     const upstashConfigured = Boolean(
@@ -866,6 +873,75 @@ export function createApp() {
     await setSecret('gemini_api_key', key);
     resetAiKeyCache();
     res.json({ ok: true, configured: true, last4: key.slice(-4) });
+  });
+
+  // ------------------------------------------------------------------
+  // TELEGRAM SETUP from the admin panel (token stored server-side, never sent back)
+  // ------------------------------------------------------------------
+  const TG_TOKEN = /^\d{5,12}:[A-Za-z0-9_-]{30,}$/;
+
+  app.post('/api/admin/telegram', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    const action = clampStr(req.body?.action, 20);
+    if (action === 'status') {
+      const s = await telegramSettings();
+      res.json({ configured: Boolean(s.token && s.chatId), fromEnv: s.fromEnv, hasToken: Boolean(s.token), chatId: s.chatId });
+      return;
+    }
+    if (action === 'disconnect') {
+      await setSecret('telegram_token', '');
+      await setSecret('telegram_chat', '');
+      res.json({ ok: true });
+      return;
+    }
+    // detect: the owner sends any message to the bot, then we read who wrote to it
+    const token = clampStr(req.body?.token, 200).trim() || (await telegramSettings()).token;
+    if (!TG_TOKEN.test(token)) {
+      res.status(400).json({ error: 'Это не похоже на токен бота. Его выдаёт @BotFather, вид: 123456789:AA…' });
+      return;
+    }
+    try {
+      const me = await fetch(`https://api.telegram.org/bot${token}/getMe`).then((r) => r.json() as Promise<{ ok: boolean; result?: { username?: string } }>);
+      if (!me.ok) {
+        res.status(400).json({ error: 'Telegram не принял токен. Скопируйте его из @BotFather заново.' });
+        return;
+      }
+      const upd = await fetch(`https://api.telegram.org/bot${token}/getUpdates?limit=50`).then(
+        (r) => r.json() as Promise<{ ok: boolean; result?: Array<{ message?: { chat?: { id: number; first_name?: string; title?: string; username?: string } } }> }>,
+      );
+      const chats = new Map<string, string>();
+      for (const u of upd.result || []) {
+        const c = u.message?.chat;
+        if (c) chats.set(String(c.id), c.title || c.first_name || c.username || String(c.id));
+      }
+      if (action === 'detect') {
+        res.json({ bot: me.result?.username || '', chats: [...chats].map(([id, name]) => ({ id, name })) });
+        return;
+      }
+      // save
+      const chatId = clampStr(req.body?.chatId, 30).trim();
+      if (!/^-?\d{3,20}$/.test(chatId)) {
+        res.status(400).json({ error: 'Выберите чат: сначала напишите боту любое сообщение и нажмите «Найти чат».' });
+        return;
+      }
+      const test = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text: '✅ READY HOME: уведомления о заявках подключены.' }),
+      });
+      if (!test.ok) {
+        res.status(400).json({ error: 'Не удалось отправить в этот чат. Напишите боту /start и попробуйте ещё раз.' });
+        return;
+      }
+      await setSecret('telegram_token', token);
+      await setSecret('telegram_chat', chatId);
+      res.json({ ok: true, bot: me.result?.username || '' });
+    } catch {
+      res.status(502).json({ error: 'Нет связи с Telegram. Попробуйте ещё раз.' });
+    }
   });
 
   app.post('/api/ai/chat', async (req, res) => {

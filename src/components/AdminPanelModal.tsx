@@ -25,6 +25,8 @@ import { LayoutsEditor } from './LayoutsEditor.tsx';
 import { StatsPanel } from './StatsPanel.tsx';
 import { ScheduleEditor } from './ScheduleEditor.tsx';
 import { AiKeySettings } from './AiKeySettings.tsx';
+import { TelegramSettings } from './TelegramSettings.tsx';
+import { PlaceholderChecklist } from './PlaceholderChecklist.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -465,6 +467,7 @@ export function AdminPanelModal({
               {/* 1. CRM TAB */}
               {activeTab === 'crm' && (
                 <div className="space-y-4">
+                  <PlaceholderChecklist content={draft} reviews={adminReviews} goTo={(t) => setActiveTab(t)} />
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-white/10">
                       <div className="text-xs text-slate-500">Всего заявок</div>
@@ -1318,29 +1321,7 @@ export function AdminPanelModal({
 
               {/* 9. TELEGRAM */}
               {activeTab === 'telegram' && <AiKeySettings />}
-              {activeTab === 'telegram' && (
-                <div className="p-5 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 space-y-4">
-                  <h4 className="font-semibold text-slate-900 dark:text-white">
-                    Уведомления о заявках в Telegram
-                  </h4>
-                  <p className="text-sm text-slate-600 dark:text-slate-300">
-                    Статус переменных окружения:{' '}
-                    <strong className={telegramConfigured ? 'text-emerald-500' : 'text-amber-500'}>
-                      {telegramConfigured
-                        ? 'Подключено (TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID заданы)'
-                        : 'Не настроено — задайте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в настройках сервера / Vercel'}
-                    </strong>
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleTelegramTest}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Отправить тестовое уведомление
-                  </button>
-                </div>
-              )}
+              {activeTab === 'telegram' && <TelegramSettings onTest={handleTelegramTest} />}
             </div>
           </div>
         )}
