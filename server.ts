@@ -1309,7 +1309,7 @@ export function createApp() {
           res.status(400).json({ error: 'Укажите сумму.' });
           return;
         }
-        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : new Date().toISOString().slice(0, 10);
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
         const masterId = kind === 'brigade' && db.content.masters.some((m) => m.id === e.masterId) ? String(e.masterId) : kind === 'brigade' ? booking.masterId : undefined;
         list.push({ id: crypto.randomBytes(6).toString('hex'), date, kind, note: clampStr(e.note, 200), amountKgs, ...(masterId ? { masterId } : {}) });
         if (list.length > 500) list.shift();

@@ -12,7 +12,7 @@ function AddExpense({ row, masters, onDone }: { row: FinanceRow; masters: Master
   const [kind, setKind] = useState<ExpenseKind>('materials');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(new Date().toLocaleDateString('sv-SE'));
   const [masterId, setMasterId] = useState(row.masterId);
   const [err, setErr] = useState('');
 
