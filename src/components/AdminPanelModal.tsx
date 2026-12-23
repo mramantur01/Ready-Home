@@ -31,6 +31,7 @@ import { ClientMessageButtons } from './ClientMessageButtons.tsx';
 import { CalendarLinks } from './CalendarLinks.tsx';
 import { CrmPipeline, DueCalls } from './CrmPipeline.tsx';
 import { ForemanAccess } from './ForemanAccess.tsx';
+import { FinancePanel } from './FinancePanel.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -56,6 +57,7 @@ type AdminTab =
   | 'finishes'
   | 'layouts'
   | 'stats'
+  | 'finance'
   | 'portfolio'
   | 'reviews'
   | 'contacts'
@@ -450,6 +452,7 @@ export function AdminPanelModal({
               {(
                 [
                   ['crm', 'Заказы (CRM)'],
+                  ['finance', 'Финансы'],
                   ['stats', 'Аналитика'],
                   ['site', 'Баннер и строка'],
                   ['services', 'Цены и услуги'],
@@ -948,6 +951,7 @@ export function AdminPanelModal({
               )}
 
               {activeTab === 'stats' && <StatsPanel />}
+              {activeTab === 'finance' && <FinancePanel masters={content.masters} />}
 
               {activeTab === 'layouts' && (
                 <LayoutsEditor layouts={draft.layouts} onChange={(layouts) => setDraft({ ...draft, layouts })} />

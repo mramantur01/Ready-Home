@@ -15,6 +15,7 @@ export interface DatabaseState {
   claimedAdminHash?: string;
   adminNotes?: Record<string, string>; // booking id → internal note (admin only)
   reminders?: Record<string, string>; // booking id → ISO time to call back (admin only)
+  extras?: Record<string, string>; // "<kind>:<booking id>" → JSON (finance, chat, checklist); never part of a booking
 }
 
 // ------------------------------------------------------------------
@@ -35,6 +36,7 @@ const K = {
   reviews: `${P}reviews`,
   notes: `${P}notes`,
   reminders: `${P}reminders`,
+  extras: `${P}extras`,
   admin: `${P}admin`,
   legacy: `${P}state:v1`,
   backup: (day: string) => `${P}backup:${day}`,
@@ -86,6 +88,7 @@ function normalizeState(raw: Partial<DatabaseState>): DatabaseState {
     claimedAdminHash: typeof raw.claimedAdminHash === 'string' ? raw.claimedAdminHash : undefined,
     adminNotes: raw.adminNotes && typeof raw.adminNotes === 'object' ? raw.adminNotes : {},
     reminders: raw.reminders && typeof raw.reminders === 'object' ? raw.reminders : {},
+    extras: raw.extras && typeof raw.extras === 'object' ? raw.extras : {},
   };
 }
 
@@ -97,6 +100,7 @@ interface Snapshot {
   reviews: Map<string, string>;
   notes: Map<string, string>;
   reminders: Map<string, string>;
+  extras: Map<string, string>;
   admin: string;
 }
 const snapshots = new WeakMap<DatabaseState, Snapshot>();
@@ -109,6 +113,7 @@ function takeSnapshot(state: DatabaseState): Snapshot {
     reviews: new Map(state.reviews.map((r) => [r.id, JSON.stringify(r)])),
     notes: new Map(Object.entries(state.adminNotes || {})),
     reminders: new Map(Object.entries(state.reminders || {})),
+    extras: new Map(Object.entries(state.extras || {})),
     admin: state.claimedAdminHash || '',
   };
 }
@@ -139,6 +144,7 @@ function fullWriteCommands(state: DatabaseState): string[][] {
   for (const r of state.reviews) cmds.push(['HSET', K.reviews, r.id, JSON.stringify(r)]);
   for (const [id, note] of Object.entries(state.adminNotes || {})) cmds.push(['HSET', K.notes, id, note]);
   for (const [id, at] of Object.entries(state.reminders || {})) cmds.push(['HSET', K.reminders, id, at]);
+  for (const [id, v] of Object.entries(state.extras || {})) cmds.push(['HSET', K.extras, id, v]);
   if (state.claimedAdminHash) cmds.push(['SET', K.admin, state.claimedAdminHash]);
   cmds.push(['SET', K.marker, LAYOUT_VERSION]);
   return cmds;
@@ -146,7 +152,7 @@ function fullWriteCommands(state: DatabaseState): string[][] {
 
 async function readUpstash(): Promise<DatabaseState | null> {
   if (!getUpstashConfig()) return null;
-  const [marker, content, bookings, clients, reviews, notes, admin, reminders] = await redis([
+  const [marker, content, bookings, clients, reviews, notes, admin, reminders, extras] = await redis([
     ['GET', K.marker],
     ['GET', K.content],
     ['HGETALL', K.bookings],
@@ -155,6 +161,7 @@ async function readUpstash(): Promise<DatabaseState | null> {
     ['HGETALL', K.notes],
     ['GET', K.admin],
     ['HGETALL', K.reminders],
+    ['HGETALL', K.extras],
   ]);
 
   if (marker !== LAYOUT_VERSION) {
@@ -187,6 +194,7 @@ async function readUpstash(): Promise<DatabaseState | null> {
     claimedAdminHash: typeof admin === 'string' ? admin : undefined,
     adminNotes: Object.fromEntries(hashToMap(notes)),
     reminders: Object.fromEntries(hashToMap(reminders)),
+    extras: Object.fromEntries(hashToMap(extras)),
   });
   snapshots.set(state, takeSnapshot(state));
   return state;
@@ -211,6 +219,7 @@ async function writeUpstash(state: DatabaseState): Promise<boolean> {
         ...diffCommands(K.reviews, before.reviews, after.reviews),
         ...diffCommands(K.notes, before.notes, after.notes),
         ...diffCommands(K.reminders, before.reminders, after.reminders),
+        ...diffCommands(K.extras, before.extras, after.extras),
         ...(before.admin !== after.admin ? [after.admin ? ['SET', K.admin, after.admin] : ['DEL', K.admin]] : []),
       ]
     : fullWriteCommands(state);
@@ -490,4 +499,21 @@ export async function clearFails(key: string): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+// Staff-side records kept next to a booking (finance, chat, checklist).
+export function readExtra<T>(db: DatabaseState, kind: string, id: string): T | undefined {
+  const raw = db.extras?.[`${kind}:${id}`];
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeExtra(db: DatabaseState, kind: string, id: string, value: unknown): void {
+  db.extras = db.extras || {};
+  if (value === undefined || value === null) delete db.extras[`${kind}:${id}`];
+  else db.extras[`${kind}:${id}`] = JSON.stringify(value);
 }

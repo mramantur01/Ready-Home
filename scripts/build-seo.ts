@@ -72,6 +72,7 @@ function page(opts: { slug: string; title: string; description: string; h1: stri
 <meta property="og:type" content="website"><meta property="og:url" content="${esc(url)}"><meta property="og:locale" content="ru_RU">
 <style>${CSS}</style>${opts.extraHead || ''}
 <script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
 </head><body>
 <header><a class="brand" href="/">READY <span>HOME</span></a><a href="/#estimate">Онлайн-смета</a></header>
 <main>

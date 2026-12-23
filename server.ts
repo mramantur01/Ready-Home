@@ -18,6 +18,7 @@ import {
 import {
   exportBackup,
   getDb,
+  type DatabaseState,
   deletePhoto,
   getPhoto,
   getStats,
@@ -29,6 +30,8 @@ import {
   incrStat,
   setSecret,
   putPhoto,
+  readExtra,
+  writeExtra,
   listBackups,
   readBackup,
   saveDb,
@@ -45,7 +48,7 @@ import type {
   SiteContent,
   Visual3DConfig,
 } from './src/types.ts';
-import type { ApartmentLayout, FinishGroupConfig, ProjectProgress, ProjectStageStatus, ScheduleConfig, FinishOptionConfig, ReviewItem, WorkBasis, WorkEstimate, WorkItem, WorkSelection, WorkStageId, WorkUnit } from './src/types.ts';
+import type { ExpenseKind, FinanceReport, FinanceRow, ObjectExpense, PayoutRow, ApartmentLayout, FinishGroupConfig, ProjectProgress, ProjectStageStatus, ScheduleConfig, FinishOptionConfig, ReviewItem, WorkBasis, WorkEstimate, WorkItem, WorkSelection, WorkStageId, WorkUnit } from './src/types.ts';
 import { calculateRenovationEstimate } from './src/data/defaultContent.ts';
 import {
   clampParams,
@@ -1211,6 +1214,105 @@ export function createApp() {
     stage.photos = stage.photos.slice(-60);
     await saveDb(db);
     res.json({ ok: true, booking: foremanView(booking) });
+  });
+
+  // ------------------------------------------------------------------
+  // FINANCE (admin only): expenses per object, profit, brigade payouts.
+  // ------------------------------------------------------------------
+  const financeReport = (db: DatabaseState): FinanceReport => {
+    const brigadePct = readExtra<{ brigadePct?: number }>(db, 'settings', 'finance')?.brigadePct || 0;
+    const rows: FinanceRow[] = db.bookings
+      .filter((b) => b.status !== 'cancelled' && (b.status !== 'pending' || readExtra(db, 'fin', b.id)))
+      .map((b) => {
+        const expenses = readExtra<ObjectExpense[]>(db, 'fin', b.id) || [];
+        const sum = (k: ExpenseKind) => expenses.filter((e) => e.kind === k).reduce((t, e) => t + e.amountKgs, 0);
+        const stages = b.project?.stages || [];
+        const contractKgs = stages.length ? stages.reduce((t, st) => t + st.amountKgs, 0) : b.totalPriceKgs;
+        const receivedKgs = stages.reduce((t, st) => t + st.paidKgs, 0);
+        const acceptedLabourKgs = stages
+          .filter((st) => st.status === 'accepted')
+          .reduce((t, st) => {
+            const lines = b.workEstimate?.lines.filter((l) => l.stage === st.id) || [];
+            return t + (lines.length ? lines.reduce((x, l) => x + l.workKgs, 0) : st.amountKgs);
+          }, 0);
+        const spent = expenses.reduce((t, e) => t + e.amountKgs, 0);
+        return {
+          bookingId: b.id,
+          clientName: b.clientName,
+          complexOrDistrict: b.complexOrDistrict,
+          status: b.status,
+          masterId: b.masterId,
+          masterName: b.masterName,
+          contractKgs,
+          receivedKgs,
+          materialsKgs: sum('materials'),
+          brigadeKgs: sum('brigade'),
+          otherKgs: sum('other'),
+          profitKgs: receivedKgs - spent,
+          plannedProfitKgs: contractKgs - spent,
+          acceptedLabourKgs,
+          expenses,
+        };
+      });
+    const payouts: PayoutRow[] = db.content.masters.map((m) => {
+      const mine = rows.filter((r) => r.masterId === m.id);
+      const acceptedLabourKgs = mine.reduce((t, r) => t + r.acceptedLabourKgs, 0);
+      const earnedKgs = Math.round((acceptedLabourKgs * brigadePct) / 100);
+      const paidKgs = rows.flatMap((r) => r.expenses).filter((e) => e.kind === 'brigade' && e.masterId === m.id).reduce((t, e) => t + e.amountKgs, 0);
+      return { masterId: m.id, name: m.name, acceptedLabourKgs, earnedKgs, paidKgs, dueKgs: earnedKgs - paidKgs };
+    });
+    return { brigadePct, rows, payouts };
+  };
+
+  app.get('/api/admin/finance', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    res.json(financeReport(await getDb()));
+  });
+
+  app.post('/api/admin/finance', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    const db = await getDb();
+    const action = clampStr(req.body?.action, 20);
+    if (action === 'settings') {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(req.body?.brigadePct) || 0)));
+      writeExtra(db, 'settings', 'finance', { brigadePct: pct });
+    } else {
+      const booking = db.bookings.find((b) => b.id === clampStr(req.body?.bookingId, 24));
+      if (!booking) {
+        res.status(404).json({ error: 'Заявка не найдена.' });
+        return;
+      }
+      const list = readExtra<ObjectExpense[]>(db, 'fin', booking.id) || [];
+      if (action === 'add') {
+        const e = req.body?.expense || {};
+        const kind: ExpenseKind = ['materials', 'brigade', 'other'].includes(e.kind) ? e.kind : 'other';
+        const amountKgs = Math.round(Number(e.amountKgs));
+        if (!Number.isFinite(amountKgs) || amountKgs <= 0 || amountKgs > 100_000_000) {
+          res.status(400).json({ error: 'Укажите сумму.' });
+          return;
+        }
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : new Date().toISOString().slice(0, 10);
+        const masterId = kind === 'brigade' && db.content.masters.some((m) => m.id === e.masterId) ? String(e.masterId) : kind === 'brigade' ? booking.masterId : undefined;
+        list.push({ id: crypto.randomBytes(6).toString('hex'), date, kind, note: clampStr(e.note, 200), amountKgs, ...(masterId ? { masterId } : {}) });
+        if (list.length > 500) list.shift();
+      } else if (action === 'remove') {
+        const id = clampStr(req.body?.expenseId, 20);
+        const i = list.findIndex((x) => x.id === id);
+        if (i >= 0) list.splice(i, 1);
+      } else {
+        res.status(400).json({ error: 'Неизвестное действие.' });
+        return;
+      }
+      writeExtra(db, 'fin', booking.id, list.length ? list : undefined);
+    }
+    await saveDb(db);
+    res.json(financeReport(db));
   });
 
   app.post('/api/ai/chat', async (req, res) => {

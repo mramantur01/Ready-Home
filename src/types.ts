@@ -427,3 +427,44 @@ export interface BookingDraft {
   };
   shareCode?: string; // #estimate=CODE link to the same estimate
 }
+
+// ---- Admin-only finance per object (never sent to clients or foremen) ----
+export type ExpenseKind = 'materials' | 'brigade' | 'other';
+export interface ObjectExpense {
+  id: string;
+  date: string; // YYYY-MM-DD
+  kind: ExpenseKind;
+  note: string;
+  amountKgs: number;
+  masterId?: string; // for brigade payouts
+}
+export interface FinanceRow {
+  bookingId: string;
+  clientName: string;
+  complexOrDistrict: string;
+  status: BookingStatus;
+  masterId: string;
+  masterName: string;
+  contractKgs: number; // project total (or estimate total)
+  receivedKgs: number; // paid by the client so far
+  materialsKgs: number;
+  brigadeKgs: number;
+  otherKgs: number;
+  profitKgs: number; // received − all expenses
+  plannedProfitKgs: number; // contract − all expenses
+  acceptedLabourKgs: number; // labour in stages the client accepted
+  expenses: ObjectExpense[];
+}
+export interface PayoutRow {
+  masterId: string;
+  name: string;
+  acceptedLabourKgs: number;
+  earnedKgs: number; // acceptedLabour × brigade share
+  paidKgs: number;
+  dueKgs: number;
+}
+export interface FinanceReport {
+  brigadePct: number; // 0 = not set yet
+  rows: FinanceRow[];
+  payouts: PayoutRow[];
+}
