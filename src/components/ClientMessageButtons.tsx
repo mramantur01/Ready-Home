@@ -23,7 +23,7 @@ export function ClientMessageButtons({ booking, contacts }: { booking: BookingRe
       'Попросить отзыв',
       `Здравствуйте, ${first}! Спасибо, что выбрали READY HOME. Будем очень благодарны за отзыв — это займёт минуту:${
         contacts.twoGisUrl ? ` 2ГИС: ${contacts.twoGisUrl}` : ''
-      } или на сайте: ${site}/#reviews`,
+      }${contacts.googleMapsUrl ? ` Google: ${contacts.googleMapsUrl}` : ''} или на сайте: ${site}/#reviews`,
     ],
   ];
   const phone = booking.phone.replace(/\D/g, '');

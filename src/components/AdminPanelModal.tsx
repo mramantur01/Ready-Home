@@ -32,6 +32,8 @@ import { CalendarLinks } from './CalendarLinks.tsx';
 import { CrmPipeline, DueCalls } from './CrmPipeline.tsx';
 import { ForemanAccess } from './ForemanAccess.tsx';
 import { FinancePanel } from './FinancePanel.tsx';
+import { SupplierOrder } from './SupplierOrder.tsx';
+import { ProjectChat } from './ProjectChat.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -629,6 +631,7 @@ export function AdminPanelModal({
                                 className="px-2 py-1 rounded-lg bg-white dark:bg-[#192540] border border-slate-200 dark:border-white/15 text-xs text-slate-900 dark:text-white"
                               />
                             </label>
+                            <ProjectChat bookingId={b.id} me="admin" auth="admin" />
                             <textarea
                               defaultValue={b.adminNote || ''}
                               placeholder="Заметка для команды (клиент её не видит)"
@@ -715,6 +718,7 @@ export function AdminPanelModal({
                             >
                               Договор
                             </button>
+                            <SupplierOrder booking={b} />
                             <select
                               value={b.status}
                               onChange={(e) => void handleStatusUpdate(b.id, e.target.value as BookingStatus)}
@@ -1423,6 +1427,17 @@ export function AdminPanelModal({
                       value={draft.contacts.yandexMapsUrl}
                       onChange={(e) =>
                         setDraft({ ...draft, contacts: { ...draft.contacts, yandexMapsUrl: e.target.value } })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 block mb-1">Ссылка Google Карт (на отзывы)</label>
+                    <input
+                      type="url"
+                      value={draft.contacts.googleMapsUrl || ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, contacts: { ...draft.contacts, googleMapsUrl: e.target.value } })
                       }
                       className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 text-sm"
                     />

@@ -104,6 +104,7 @@ export interface ContactsConfig {
   workHours: LocalizedText;
   twoGisUrl: string;
   yandexMapsUrl: string;
+  googleMapsUrl?: string; // Google Business profile / review link
 }
 
 export interface SiteContent {

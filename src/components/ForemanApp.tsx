@@ -3,6 +3,7 @@ import { Camera, CheckCircle2, HardHat, LogOut, MapPin, Phone, Trash2 } from 'lu
 import type { SiteContent } from '../types.ts';
 import { apiFetch } from '../apiClient.ts';
 import { compressImage } from '../lib/compressImage.ts';
+import { ProjectChat } from './ProjectChat.tsx';
 
 interface ForemanStage {
   id: string;
@@ -256,6 +257,7 @@ export default function ForemanApp({ content }: { content: SiteContent }) {
                     ))}
                   </div>
                 )}
+                <ProjectChat bookingId={b.id} me="foreman" />
               </section>
             ))}
           </>

@@ -525,6 +525,7 @@ export function createApp() {
             workHours: sanitizeLoc(body.contacts.workHours, cur.contacts.workHours, 140),
             twoGisUrl: sanitizeUrl(body.contacts.twoGisUrl, cur.contacts.twoGisUrl),
             yandexMapsUrl: sanitizeUrl(body.contacts.yandexMapsUrl, cur.contacts.yandexMapsUrl),
+            googleMapsUrl: sanitizeUrl(body.contacts.googleMapsUrl, cur.contacts.googleMapsUrl || ''),
           }
         : cur.contacts,
       priceList: Array.isArray(body.priceList) && body.priceList.length > 0
@@ -1315,6 +1316,60 @@ export function createApp() {
     res.json(financeReport(db));
   });
 
+  // ------------------------------------------------------------------
+  // PROJECT CHAT: client ↔ studio (admin, the assigned foreman), per booking.
+  // ------------------------------------------------------------------
+  type ChatMsg = { id: string; at: string; from: 'client' | 'admin' | 'foreman'; name: string; text: string };
+  const chatAccess = async (req: express.Request, bookingId: string) => {
+    const db = await getDb();
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) return null;
+    if (extractSession(req, ADMIN_COOKIE, 'admin')) return { db, booking, from: 'admin' as const, name: 'READY HOME' };
+    const foreman = extractSession(req, FOREMAN_COOKIE, 'foreman');
+    if (foreman?.masterId && foreman.masterId === booking.masterId && (await getSecret(`foreman:${foreman.masterId}`))) {
+      return { db, booking, from: 'foreman' as const, name: `Прораб ${foreman.name || ''}`.trim() };
+    }
+    const client = extractSession(req, CLIENT_COOKIE, 'client');
+    if (client?.phone && client.phone === booking.phone) return { db, booking, from: 'client' as const, name: booking.clientName };
+    return null;
+  };
+
+  app.get('/api/chat', async (req, res) => {
+    const access = await chatAccess(req, clampStr(req.query.bookingId, 24));
+    if (!access) {
+      res.status(403).json({ error: 'Нет доступа к этому чату.' });
+      return;
+    }
+    res.json({ messages: readExtra<ChatMsg[]>(access.db, 'chat', access.booking.id) || [] });
+  });
+
+  app.post('/api/chat', async (req, res) => {
+    const access = await chatAccess(req, clampStr(req.body?.bookingId, 24));
+    if (!access) {
+      res.status(403).json({ error: 'Нет доступа к этому чату.' });
+      return;
+    }
+    const text = clampStr(req.body?.text, 1000).trim();
+    if (!text) {
+      res.status(400).json({ error: 'Напишите сообщение.' });
+      return;
+    }
+    if (await hitLimit(`pchat:${access.booking.id}:${access.from}`, 60, 3600)) {
+      res.status(429).json({ error: 'Слишком много сообщений. Попробуйте позже.' });
+      return;
+    }
+    const { db, booking } = access;
+    const list = readExtra<ChatMsg[]>(db, 'chat', booking.id) || [];
+    const msg: ChatMsg = { id: crypto.randomBytes(6).toString('hex'), at: new Date().toISOString(), from: access.from, name: access.name, text };
+    list.push(msg);
+    writeExtra(db, 'chat', booking.id, list.slice(-300));
+    await saveDb(db);
+    if (access.from !== 'admin') {
+      void sendTelegramNotification(`💬 ${booking.id}, ${access.name}:\n${text.slice(0, 500)}\n\nОтветить: админка → заявка → «Чат».`);
+    }
+    res.json({ messages: list.slice(-300) });
+  });
+
   app.post('/api/ai/chat', async (req, res) => {
     if (!(await aiEnabled())) {
       res.status(503).json({ error: 'ИИ-консультант пока не подключён.' });
@@ -1614,6 +1669,7 @@ export function createApp() {
       res.status(404).json({ error: 'Заявка не найдена.' });
       return;
     }
+    if (status && status !== target.status && status === 'completed') writeExtra(db, 'done', target.id, new Date().toISOString());
     if (status) target.status = status;
     if (typeof req.body?.masterId === 'string') {
       const master = db.content.masters.find((m) => m.id === req.body.masterId);
@@ -1687,13 +1743,25 @@ export function createApp() {
       })
       .filter(Boolean);
     const fresh = db.bookings.filter((b) => b.status === 'pending' && b.source === 'quick').length;
-    if (visits.length || calls.length || fresh) {
+    // Two days after handover: remind to ask for a review (once).
+    const askReview = db.bookings
+      .filter((b) => {
+        const done = readExtra<string>(db, 'done', b.id);
+        return b.status === 'completed' && done && Date.now() - Date.parse(done) > 2 * 86400_000 && !readExtra(db, 'reviewAsked', b.id);
+      })
+      .slice(0, 10);
+    for (const b of askReview) writeExtra(db, 'reviewAsked', b.id, true);
+    if (askReview.length) await saveDb(db);
+    if (visits.length || calls.length || fresh || askReview.length) {
       await sendTelegramNotification(
         [
           `☀️ READY HOME, ${today}`,
           visits.length ? `Замеры сегодня:\n${visits.join('\n')}` : 'Замеров сегодня нет.',
           calls.length ? `Перезвонить:\n${calls.join('\n')}` : '',
           fresh ? `Новых заявок «перезвонить» в работе: ${fresh}` : '',
+          askReview.length
+            ? `Попросите отзыв (объект сдан 2+ дня назад) — админка → заявка → «Написать» → «Попросить отзыв»:\n${askReview.map((b) => `• ${b.clientName}, ${b.phone} (${b.id})`).join('\n')}`
+            : '',
         ]
           .filter(Boolean)
           .join('\n\n'),

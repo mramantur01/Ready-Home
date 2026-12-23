@@ -889,7 +889,7 @@ export default function App() {
               </span>
             </div>
           </div>
-          {(content.contacts.twoGisUrl || content.contacts.yandexMapsUrl) && (
+          {(content.contacts.twoGisUrl || content.contacts.yandexMapsUrl || content.contacts.googleMapsUrl) && (
             <div className="-mt-6 mb-8 flex flex-wrap gap-2 text-sm">
               {content.contacts.twoGisUrl && (
                 <a
@@ -909,6 +909,16 @@ export default function App() {
                   className="px-3.5 py-2 rounded-xl border border-amber-500/40 text-amber-700 dark:text-amber-300 font-medium hover:bg-amber-500/10"
                 >
                   Отзывы в Яндекс Картах
+                </a>
+              )}
+              {content.contacts.googleMapsUrl && (
+                <a
+                  href={content.contacts.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 rounded-xl border border-amber-500/40 text-amber-700 dark:text-amber-300 font-medium hover:bg-amber-500/10"
+                >
+                  Отзывы в Google
                 </a>
               )}
             </div>
