@@ -1,4 +1,6 @@
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Download, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { applyPriceCsv, priceListToCsv } from '../data/priceCsv.ts';
 import type { MaterialTier, WorkBasis, WorkItem, WorkStageId, WorkUnit } from '../types.ts';
 import { DEFAULT_PRICE_LIST, renameRu, WORK_BASIS_LABELS, WORK_STAGES, WORK_UNIT_LABELS } from '../data/workCatalog.ts';
 
@@ -39,6 +41,23 @@ export function PriceListEditor({ items, onChange }: PriceListEditorProps) {
   };
 
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
+  const [csvMsg, setCsvMsg] = useState('');
+
+  const exportCsv = () => {
+    const blob = new Blob([priceListToCsv(items)], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ready-home-prices.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const importCsv = async (file: File | undefined) => {
+    if (!file) return;
+    const res = applyPriceCsv(items, await file.text());
+    onChange(res.items);
+    setCsvMsg(`Из файла: обновлено ${res.updated}, добавлено ${res.added}${res.skipped ? `, пропущено строк с ошибками: ${res.skipped}` : ''}. Проверьте и нажмите «Сохранить».`);
+  };
 
   return (
     <div className="space-y-4">
@@ -58,6 +77,17 @@ export function PriceListEditor({ items, onChange }: PriceListEditorProps) {
           <RotateCcw className="w-3.5 h-3.5" /> Стандартные цены
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" onClick={exportCsv} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium cursor-pointer">
+          <Download className="w-3.5 h-3.5" /> Скачать в Excel
+        </button>
+        <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-emerald-600/50 text-emerald-700 dark:text-emerald-400 font-medium cursor-pointer">
+          <Upload className="w-3.5 h-3.5" /> Загрузить из Excel
+          <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { void importCsv(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        <span className="text-slate-500">Меняйте цены в Excel, сохраните как CSV и загрузите обратно. Строки сверяются по «Коду».</span>
+      </div>
+      {csvMsg && <div className="text-xs text-emerald-700 dark:text-emerald-400">{csvMsg}</div>}
 
       {WORK_STAGES.map((stage) => {
         const stageItems = items.filter((it) => it.stage === stage.id);

@@ -26,6 +26,7 @@ import {
 } from '../data/workCatalog.ts';
 import { formatKgs, TIER_LABELS, tLoc } from '../i18n.ts';
 import { StageVisual } from './StageVisual.tsx';
+import { EstimateCompare } from './EstimateCompare.tsx';
 import { PaymentPlan } from './PaymentPlan.tsx';
 import { ShoppingList } from './ShoppingList.tsx';
 import { PhotoDesign } from './PhotoDesign.tsx';
@@ -889,6 +890,7 @@ export function EstimateSection({
               </div>
 
               {estimate.lines.length > 0 && <PaymentPlan estimate={estimate} installment={installment} lang={lang} />}
+              {estimate.lines.length > 0 && <EstimateCompare estimate={estimate} lang={lang} />}
 
               <button
                 type="button"

@@ -111,3 +111,27 @@ test('calendar hides taken, closed and too-soon slots', () => {
   // cancelled bookings free the slot again
   assert.equal(isSlotFree(DEFAULT_SCHEDULE, [{ date: '2026-12-22', time: '11:00', status: 'cancelled' }], '2026-12-22', '11:00', now), true);
 });
+
+test('price list survives an Excel CSV round trip and applies edits by code', async () => {
+  const { priceListToCsv, applyPriceCsv } = await import('../src/data/priceCsv.ts');
+  const { DEFAULT_PRICE_LIST } = await import('../src/data/workCatalog.ts');
+  const csv = priceListToCsv(DEFAULT_PRICE_LIST);
+  assert.ok(csv.startsWith('\uFEFF'));
+  const same = applyPriceCsv(DEFAULT_PRICE_LIST, csv);
+  assert.equal(same.updated, 0);
+  assert.equal(same.skipped, 0);
+  assert.equal(same.items.length, DEFAULT_PRICE_LIST.length);
+  // edit one price the way Excel saves it (spaces in numbers), add one new row, one broken row
+  const first = DEFAULT_PRICE_LIST[0];
+  const lines = csv.trim().split('\r\n');
+  lines[1] = lines[1].split(';').map((c, i) => (i === 4 ? '1 234' : c)).join(';');
+  lines.push(`w-new;${lines[1].split(';')[1]};"Монтаж ""полки""";шт;500;0;0;0`);
+  lines.push('w-bad;;;;abc;;;');
+  const res = applyPriceCsv(DEFAULT_PRICE_LIST, lines.join('\r\n'));
+  assert.equal(res.updated, 1);
+  assert.equal(res.added, 1);
+  assert.equal(res.skipped, 1);
+  assert.equal(res.items.find((i) => i.id === first.id)?.workPrice, 1234);
+  assert.equal(res.items.find((i) => i.id === 'w-new')?.name.ru, 'Монтаж "полки"');
+  assert.equal(DEFAULT_PRICE_LIST[0].workPrice, first.workPrice); // original untouched
+});
