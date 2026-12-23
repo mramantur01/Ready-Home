@@ -548,6 +548,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   },
   layouts: [],
   schedule: DEFAULT_SCHEDULE,
+  referral: { enabled: false, discountPercent: 5, bonusKgs: 10000 },
 };
 
 export const DEFAULT_REVIEWS: ReviewItem[] = [

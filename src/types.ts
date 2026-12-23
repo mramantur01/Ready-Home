@@ -122,6 +122,14 @@ export interface SiteContent {
   installment: InstallmentConfig;
   layouts: ApartmentLayout[]; // the studio's own layouts (ЖК plans), shown before the typical series
   schedule: ScheduleConfig;
+  referral: ReferralConfig;
+}
+
+// "Приведи друга": friend's discount by a client's personal code; the referrer's bonus is paid by the studio.
+export interface ReferralConfig {
+  enabled: boolean;
+  discountPercent: number;
+  bonusKgs: number; // shown to clients; the studio pays it out manually
 }
 
 // Free-measurement calendar (admin → "График и контакты").
@@ -345,6 +353,7 @@ export interface BookingRecord {
   source?: 'quick'; // "перезвоните мне" request without an account or a chosen date
   contactMethod?: 'call' | 'whatsapp' | 'telegram';
   project?: ProjectProgress; // renovation progress shown in the client cabinet
+  referredBy?: { phone: string; name: string };
 }
 
 export type ProjectStageStatus = 'planned' | 'in_progress' | 'ready' | 'accepted';

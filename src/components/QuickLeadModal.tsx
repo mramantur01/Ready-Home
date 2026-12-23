@@ -108,6 +108,7 @@ export function QuickLeadModal({ open, draft, lang, contacts, onClose, onFullBoo
         contactMethod: how,
         comment,
         website,
+        promoCode: draft.promoCode,
         workEstimate: draft.workEstimate
           ? { params: draft.workEstimate.params, selections: draft.workEstimate.selections, finishes: draft.workEstimate.finishes }
           : undefined,

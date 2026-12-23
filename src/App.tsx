@@ -43,6 +43,7 @@ import { EstimateSection } from './components/EstimateSection.tsx';
 import { QuickLeadModal } from './components/QuickLeadModal.tsx';
 import { AiChatWidget } from './components/AiChatWidget.tsx';
 import { track } from './analytics.ts';
+import { captureReferralFromUrl, storedReferral } from './data/referral.ts';
 import { BeforeAfterSlider } from './components/BeforeAfterSlider.tsx';
 // Heavy dialogs load only when opened, so the first screen stays light.
 const BookingModal = lazy(() => import('./components/BookingModal.tsx').then((m) => ({ default: m.BookingModal })));
@@ -171,6 +172,7 @@ export default function App() {
   // Unified Booking Entry: enforces login first, then immediately launches booking wizard
   useEffect(() => {
     track('visit');
+    captureReferralFromUrl();
   }, []);
 
   // Business details for search engines (Google, Yandex, 2GIS), built from the editable contacts.
@@ -199,7 +201,7 @@ export default function App() {
   const [quickLeadOpen, setQuickLeadOpen] = useState(false);
 
   const requestBooking = (draft: BookingDraft = {}) => {
-    setBookingDraft(draft);
+    setBookingDraft({ ...draft, promoCode: draft.promoCode || storedReferral() || undefined });
     if (!profile) {
       setQuickLeadOpen(true);
       return;

@@ -27,6 +27,8 @@ import { ScheduleEditor } from './ScheduleEditor.tsx';
 import { AiKeySettings } from './AiKeySettings.tsx';
 import { TelegramSettings } from './TelegramSettings.tsx';
 import { PlaceholderChecklist } from './PlaceholderChecklist.tsx';
+import { ClientMessageButtons } from './ClientMessageButtons.tsx';
+import { CalendarLinks } from './CalendarLinks.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -559,6 +561,11 @@ export function AdminPanelModal({
                               {b.areaSqm ? ` (${b.areaSqm} м²)` : ''} · {b.serviceName}
                               {b.date ? ` · Замер: ${b.date} ${b.time}` : ''}
                               {b.comment ? ` · «${b.comment}»` : ''}
+                              {b.referredBy && (
+                                <span className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                                  · по рекомендации: {b.referredBy.name} ({b.referredBy.phone})
+                                </span>
+                              )}
                             </div>
                             {b.visual3D && (
                               <div className="text-xs text-amber-600 dark:text-amber-400">
@@ -635,6 +642,7 @@ export function AdminPanelModal({
                                 </option>
                               ))}
                             </select>
+                            <ClientMessageButtons booking={b} contacts={content.contacts} />
                             <button
                               type="button"
                               onClick={() => setProjectOpen(projectOpen === b.id ? null : b.id)}
@@ -984,6 +992,47 @@ export function AdminPanelModal({
 
               {/* 4. PROMOS */}
               {activeTab === 'promos' && (
+                <div className="rounded-2xl border border-emerald-500/30 p-4 mb-4 space-y-2 text-xs text-slate-500 dark:text-slate-400">
+                  <label className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.referral.enabled}
+                      onChange={(e) => setDraft({ ...draft, referral: { ...draft.referral, enabled: e.target.checked } })}
+                      className="w-4 h-4 accent-amber-500"
+                    />
+                    Программа «Приведи друга»
+                  </label>
+                  <p>
+                    У каждого клиента в кабинете появится личный код и ссылка. Друг получает скидку, а в заявке вы видите,
+                    кто его привёл. Бонус пригласившему вы выплачиваете сами.
+                  </p>
+                  <div className="flex flex-wrap gap-3">
+                    <label className="space-y-1">
+                      <span>Скидка другу, %</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={draft.referral.discountPercent}
+                        onChange={(e) => setDraft({ ...draft, referral: { ...draft.referral, discountPercent: Number(e.target.value) || 0 } })}
+                        className="block w-28 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#16213a] border border-slate-200 dark:border-white/10 text-sm"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span>Бонус пригласившему, сом</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={draft.referral.bonusKgs}
+                        onChange={(e) => setDraft({ ...draft, referral: { ...draft.referral, bonusKgs: Number(e.target.value) || 0 } })}
+                        className="block w-36 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#16213a] border border-slate-200 dark:border-white/10 text-sm"
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'promos' && (
                 <div className="space-y-3">
                   <div className="flex justify-between items-center">
                     <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Акции и промокоды</h4>
@@ -1229,7 +1278,10 @@ export function AdminPanelModal({
 
               {/* 8. CONTACTS */}
               {activeTab === 'contacts' && (
+                <>
                 <ScheduleEditor schedule={draft.schedule} onChange={(schedule) => setDraft({ ...draft, schedule })} />
+                <CalendarLinks masters={draft.masters} />
+                </>
               )}
               {activeTab === 'contacts' && (
                 <div className="grid sm:grid-cols-2 gap-3">

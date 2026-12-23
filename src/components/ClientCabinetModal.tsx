@@ -16,6 +16,7 @@ import type { BookingRecord, ClientProfile, Lang, SiteContent } from '../types.t
 import { formatKgs, PROPERTY_LABELS, STATUS_LABELS, TIER_LABELS } from '../i18n.ts';
 import { apiFetch, setClientToken } from '../apiClient.ts';
 import { ProjectTimeline } from './ProjectTimeline.tsx';
+import { ReferralCard } from './ReferralCard.tsx';
 
 interface ClientCabinetModalProps {
   open: boolean;
@@ -619,6 +620,8 @@ export function ClientCabinetModal({
                       </div>
                     )}
                   </div>
+
+                  <ReferralCard phone={profile.phone} config={content.referral} />
 
                   {profile.savedEstimates && profile.savedEstimates.length > 0 && (
                     <div>

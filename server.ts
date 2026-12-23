@@ -53,6 +53,7 @@ import {
 } from './src/data/workCatalog.ts';
 import { FINISH_GROUPS, sanitizeFinishes } from './src/data/finishCatalog.ts';
 import { buildSlots, isSlotFree } from './src/data/schedule.ts';
+import { referralCode } from './src/data/referral.ts';
 import { aiEnabled, chat as aiChat, designFromPhoto, resetAiKeyCache, testKey, type ChatMessage } from './server/ai.ts';
 
 const CLIENT_COOKIE = 'rh_client_session';
@@ -283,6 +284,27 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' })); // photo uploads are ~0.3–1 MB after in-browser compression
 
+  // Express 4 does not catch errors thrown by async handlers: a database hiccup would crash the
+  // whole process. Route every async handler's failure to the error handler at the end instead.
+  type Handler = (req: express.Request, res: express.Response, next: express.NextFunction) => unknown;
+  for (const method of ['get', 'post', 'put', 'patch', 'delete'] as const) {
+    const original = app[method].bind(app) as (...args: unknown[]) => unknown;
+    (app as unknown as Record<string, unknown>)[method] = (...args: unknown[]) =>
+      original(
+        ...args.map((a) =>
+          typeof a === 'function' && args.length > 1
+            ? ((req, res, next) => {
+                try {
+                  return Promise.resolve((a as Handler)(req, res, next)).catch(next);
+                } catch (err) {
+                  return next(err);
+                }
+              }) as Handler
+            : a,
+        ),
+      );
+  }
+
   // ------------------------------------------------------------------
   // ADMIN STATUS, FIRST-RUN CLAIM & LOGIN (/api/login)
   // ------------------------------------------------------------------
@@ -486,6 +508,13 @@ export function createApp() {
         : cur.finishCatalog,
       layouts: Array.isArray(body.layouts) ? sanitizeLayouts(body.layouts) : cur.layouts,
       schedule: body.schedule && typeof body.schedule === 'object' ? sanitizeSchedule(body.schedule, cur.schedule) : cur.schedule,
+      referral: body.referral && typeof body.referral === 'object'
+        ? {
+            enabled: Boolean(body.referral.enabled),
+            discountPercent: Math.max(0, Math.min(30, Math.round(Number(body.referral.discountPercent) || 0))),
+            bonusKgs: Math.max(0, Math.min(1_000_000, Math.round(Number(body.referral.bonusKgs) || 0))),
+          }
+        : cur.referral,
       installment: body.installment && typeof body.installment === 'object'
         ? {
             enabled: Boolean(body.installment.enabled),
@@ -944,6 +973,74 @@ export function createApp() {
     }
   });
 
+  // ------------------------------------------------------------------
+  // CALENDAR FEED (.ics) of measurement visits, for Google Calendar / iPhone.
+  // Private link with a secret key; optional ?master=<id> for one foreman.
+  // ------------------------------------------------------------------
+  const calendarKey = async (create: boolean) => {
+    let key = await getSecret('calendar_key');
+    if (!key && create) {
+      key = crypto.randomBytes(18).toString('hex');
+      await setSecret('calendar_key', key);
+    }
+    return key;
+  };
+
+  app.post('/api/admin/calendar', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    if (req.body?.action === 'reset') await setSecret('calendar_key', '');
+    res.json({ key: await calendarKey(true) });
+  });
+
+  app.get('/api/calendar.ics', async (req, res) => {
+    const key = await calendarKey(false);
+    if (!key || !timingSafeStringCompare(clampStr(req.query.key, 80), key)) {
+      res.status(404).end();
+      return;
+    }
+    const db = await getDb();
+    const master = clampStr(req.query.master, 50);
+    const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const utc = (date: string, time: string, addMin = 0) => {
+      // Bishkek is UTC+6 all year
+      const t = Date.parse(`${date}T${time}:00Z`) - 6 * 3600_000 + addMin * 60_000;
+      return new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    };
+    const now = utc(new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10), '00:00');
+    const events = db.bookings
+      .filter((b) => b.date && b.time && b.status !== 'cancelled' && (!master || b.masterId === master))
+      .map((b) =>
+        [
+          'BEGIN:VEVENT',
+          `UID:${b.id}@readyhome`,
+          `DTSTAMP:${now}`,
+          `DTSTART:${utc(b.date, b.time)}`,
+          `DTEND:${utc(b.date, b.time, 60)}`,
+          `SUMMARY:${esc(`Замер ${b.id}: ${b.clientName}`)}`,
+          `LOCATION:${esc([b.complexOrDistrict, b.addressDetails].filter(Boolean).join(', '))}`,
+          `DESCRIPTION:${esc(`Телефон: ${b.phone}\nОбъект: ${b.areaSqm} м², ${b.roomsCount}\nУслуга: ${b.serviceName}\nСпециалист: ${b.masterName}${b.comment ? `\nКомментарий: ${b.comment}` : ''}`)}`,
+          'END:VEVENT',
+        ].join('\r\n'),
+      );
+    const name = master ? db.content.masters.find((m) => m.id === master)?.name || 'Замеры' : 'Все замеры';
+    const body = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//READY HOME//Zamery//RU',
+      'CALSCALE:GREGORIAN',
+      `X-WR-CALNAME:${esc(`READY HOME — ${name}`)}`,
+      'X-WR-TIMEZONE:Asia/Bishkek',
+      ...events,
+      'END:VCALENDAR',
+    ].join('\r\n');
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(body + '\r\n');
+  });
+
   app.post('/api/ai/chat', async (req, res) => {
     if (!(await aiEnabled())) {
       res.status(503).json({ error: 'ИИ-консультант пока не подключён.' });
@@ -1050,6 +1147,12 @@ export function createApp() {
       workEstimate,
       source: 'quick',
       contactMethod,
+      referredBy: (() => {
+        const code = clampStr(req.body?.promoCode, 24).toUpperCase();
+        if (!db.content.referral.enabled || !/^REF[0-9A-Z]{6}$/.test(code)) return undefined;
+        const r = Object.values(db.clients).find((c) => referralCode(c.phone) === code);
+        return r && r.phone !== phone ? { phone: r.phone, name: r.name } : undefined;
+      })(),
     };
     db.bookings.unshift(record);
     await saveDb(db);
@@ -1120,7 +1223,13 @@ export function createApp() {
     const matchedPromo = promoCode
       ? db.content.promos.find((p) => p.code.toUpperCase() === promoCode)
       : undefined;
-    const discountPercent = matchedPromo?.discountPercent || 0;
+    // A friend's personal code (REF…) gives the referral discount when the programme is on.
+    const referrer =
+      !matchedPromo && db.content.referral.enabled && /^REF[0-9A-Z]{6}$/.test(promoCode)
+        ? Object.values(db.clients).find((c) => referralCode(c.phone) === promoCode)
+        : undefined;
+    const referredBy = referrer && referrer.phone !== phone ? { phone: referrer.phone, name: referrer.name } : undefined;
+    const discountPercent = matchedPromo?.discountPercent || (referredBy ? db.content.referral.discountPercent : 0);
 
     const estimate = calculateRenovationEstimate(
       service.pricePerSqm,
@@ -1174,7 +1283,8 @@ export function createApp() {
       time,
       paymentMethod,
       needLayoutApproval,
-      promoCode: matchedPromo ? matchedPromo.code : undefined,
+      promoCode: matchedPromo ? matchedPromo.code : referredBy ? promoCode : undefined,
+      referredBy,
       comment,
       totalPriceKgs: workEstimate
         ? Math.round((workEstimate.totalKgs * (100 - discountPercent)) / 100)
@@ -1394,6 +1504,13 @@ export function createApp() {
     }
     const result = await sendTelegramNotification('✅ Тестовое уведомление READY HOME (Бишкек) работает корректно.');
     res.json(result);
+  });
+
+  // Last resort: a clear JSON error instead of a crash or an HTML stack trace.
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('request failed', err);
+    if (res.headersSent) return;
+    res.status(503).json({ error: 'Сервис временно недоступен. Попробуйте через минуту.' });
   });
 
   return app;
