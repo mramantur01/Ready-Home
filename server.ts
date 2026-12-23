@@ -60,6 +60,8 @@ import {
 import { FINISH_GROUPS, sanitizeFinishes } from './src/data/finishCatalog.ts';
 import { buildSlots, isSlotFree } from './src/data/schedule.ts';
 import { referralCode } from './src/data/referral.ts';
+import { TYPICAL_LAYOUTS } from './src/data/layoutCatalog.ts';
+import { checklistFor } from './src/data/acceptanceChecklist.ts';
 import { aiEnabled, chat as aiChat, designFromPhoto, resetAiKeyCache, testKey, type ChatMessage } from './server/ai.ts';
 
 const CLIENT_COOKIE = 'rh_client_session';
@@ -734,10 +736,19 @@ export function createApp() {
         res.status(400).json({ error: 'Этап ещё не готов к приёмке.' });
         return;
       }
+      const checked = Array.isArray(req.body?.checked) ? (req.body.checked as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+      const required = checklistFor(stage.id).map((i) => i.key);
+      if (required.some((k) => !checked.includes(k))) {
+        res.status(400).json({ error: 'Отметьте все пункты проверки. Если что-то не так — напишите в чат по объекту.' });
+        return;
+      }
       stage.status = 'accepted';
       stage.acceptedAt = new Date().toISOString();
+      const checks = readExtra<Record<string, { checked: string[]; at: string }>>(db, 'check', booking.id) || {};
+      checks[stage.id] = { checked: required, at: stage.acceptedAt };
+      writeExtra(db, 'check', booking.id, checks);
       await saveDb(db);
-      void sendTelegramNotification(`✅ ${booking.clientName} принял(а) этап «${stage.name}» по заявке ${booking.id}.`);
+      void sendTelegramNotification(`✅ ${booking.clientName} принял(а) этап «${stage.name}» по заявке ${booking.id} (чек-лист: ${required.length} из ${required.length}).`);
       res.json({ ok: true, booking });
       return;
     }
@@ -1370,6 +1381,49 @@ export function createApp() {
     res.json({ messages: list.slice(-300) });
   });
 
+  // ------------------------------------------------------------------
+  // FINISHED APARTMENTS BY SERIES / RESIDENTIAL COMPLEX (public counts only).
+  // Only series names from the layout catalog are published — never the free-text
+  // address a client typed. Admin can add objects finished before the site.
+  // ------------------------------------------------------------------
+  const doneBySeries = (db: DatabaseState) => {
+    const series = Array.from(new Set([...db.content.layouts, ...TYPICAL_LAYOUTS].map((l) => l.series))).sort((a, b) => b.length - a.length);
+    const manual = readExtra<Record<string, number>>(db, 'settings', 'doneBySeries') || {};
+    const counts: Record<string, number> = {};
+    for (const s of series) if (manual[s] > 0) counts[s] = manual[s];
+    for (const b of db.bookings) {
+      if (b.status !== 'completed') continue;
+      const title = b.workEstimate?.params.layout || '';
+      const s = series.find((x) => title === x || title.startsWith(`${x},`));
+      if (s) counts[s] = (counts[s] || 0) + 1;
+    }
+    return { counts, manual, series };
+  };
+
+  app.get('/api/done-by-series', async (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ counts: doneBySeries(await getDb()).counts });
+  });
+
+  app.post('/api/admin/done-by-series', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    const db = await getDb();
+    const { series } = doneBySeries(db);
+    if (req.body?.manual && typeof req.body.manual === 'object') {
+      const next: Record<string, number> = {};
+      for (const s of series) {
+        const n = Math.round(Number(req.body.manual[s]));
+        if (Number.isFinite(n) && n > 0) next[s] = Math.min(n, 10000);
+      }
+      writeExtra(db, 'settings', 'doneBySeries', next);
+      await saveDb(db);
+    }
+    res.json(doneBySeries(db));
+  });
+
   app.post('/api/ai/chat', async (req, res) => {
     if (!(await aiEnabled())) {
       res.status(503).json({ error: 'ИИ-консультант пока не подключён.' });
@@ -1716,7 +1770,22 @@ export function createApp() {
       res.status(401).json({ error: 'unauthorized' });
       return;
     }
-    res.json({ ok: true, key: await storeDailyBackup() });
+    const key = await storeDailyBackup();
+    // Objects with a stage in progress but no photo today → one Telegram note to the studio.
+    const db = await getDb();
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+    const bishkekDay = (iso: string) => new Date(Date.parse(iso) + 6 * 3600_000).toISOString().slice(0, 10);
+    const silent = db.bookings
+      .filter((b) => b.status === 'in_progress' || b.status === 'handover')
+      .filter((b) => {
+        const active = b.project?.stages.filter((st) => st.status === 'in_progress') || [];
+        return active.length > 0 && !active.some((st) => st.photos.some((ph) => bishkekDay(ph.at) === today));
+      })
+      .map((b) => `• ${b.masterName} — ${b.id}, ${b.complexOrDistrict}`);
+    if (silent.length) {
+      await sendTelegramNotification(`📷 Сегодня нет фотоотчёта по объектам в работе:\n${silent.join('\n')}\n\nПрораб загружает фото на https://${req.headers.host || 'ready-home-ten.vercel.app'}/prorab`);
+    }
+    res.json({ ok: true, key, silent: silent.length });
   });
 
   // 08:00 Bishkek: today's measurements and who to call back, to Telegram.

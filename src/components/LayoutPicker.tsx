@@ -65,9 +65,13 @@ interface LayoutPickerProps {
   selectedId: string | null;
   lang: Lang;
   onPick: (layout: ApartmentLayout) => void;
+  done?: Record<string, number>; // finished apartments per series
 }
 
-export function LayoutPicker({ layouts, rooms, selectedId, lang, onPick }: LayoutPickerProps) {
+const DONE = { ru: 'сделали', ky: 'бүттү', en: 'done' } as const;
+const FLATS = { ru: 'кв.', ky: 'бат.', en: 'flats' } as const;
+
+export function LayoutPicker({ layouts, rooms, selectedId, lang, onPick, done = {} }: LayoutPickerProps) {
   const copy = COPY[lang];
   const list = layouts.filter((l) => l.rooms === rooms);
   if (list.length === 0) return null;
@@ -92,6 +96,11 @@ export function LayoutPicker({ layouts, rooms, selectedId, lang, onPick }: Layou
             >
               <LayoutPlan layout={l} lang={lang} />
               <div className="mt-2 text-xs font-semibold text-slate-900 dark:text-white leading-snug">{l.series}</div>
+              {done[l.series] > 0 && (
+                <div className="mt-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  ✓ {DONE[lang]} {done[l.series]} {FLATS[lang]}
+                </div>
+              )}
               <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                 {l.areaSqm} м² · {copy.ceiling} {l.ceilingHeight} м · {copy.bath} {l.bathrooms}
               </div>

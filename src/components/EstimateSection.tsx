@@ -260,6 +260,13 @@ export function EstimateSection({
   const [layoutId, setLayoutId] = useState<string | null>(null);
   const [view, setView] = useState<'room' | 'apartment'>('room');
   const allLayouts = useMemo(() => [...layouts, ...TYPICAL_LAYOUTS], [layouts]);
+  const [doneBySeries, setDoneBySeries] = useState<Record<string, number>>({});
+  useEffect(() => {
+    fetch('/api/done-by-series')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.counts && setDoneBySeries(d.counts))
+      .catch(() => undefined);
+  }, []);
 
   // Manual changes to the apartment mean it no longer matches the picked layout exactly.
   const update = (patch: Partial<ApartmentParams>) => {
@@ -516,7 +523,7 @@ export function EstimateSection({
               </div>
 
               <div>
-                <LayoutPicker layouts={allLayouts} rooms={params.rooms} selectedId={layoutId} lang={lang} onPick={pickLayout} />
+                <LayoutPicker layouts={allLayouts} rooms={params.rooms} selectedId={layoutId} lang={lang} onPick={pickLayout} done={doneBySeries} />
               </div>
 
               <div>

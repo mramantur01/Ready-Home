@@ -34,6 +34,7 @@ import { ForemanAccess } from './ForemanAccess.tsx';
 import { FinancePanel } from './FinancePanel.tsx';
 import { SupplierOrder } from './SupplierOrder.tsx';
 import { ProjectChat } from './ProjectChat.tsx';
+import { DoneBySeriesEditor } from './DoneBySeriesEditor.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -958,7 +959,10 @@ export function AdminPanelModal({
               {activeTab === 'finance' && <FinancePanel masters={content.masters} />}
 
               {activeTab === 'layouts' && (
-                <LayoutsEditor layouts={draft.layouts} onChange={(layouts) => setDraft({ ...draft, layouts })} />
+                <>
+                  <LayoutsEditor layouts={draft.layouts} onChange={(layouts) => setDraft({ ...draft, layouts })} />
+                  <DoneBySeriesEditor />
+                </>
               )}
 
               {activeTab === 'finishes' && (

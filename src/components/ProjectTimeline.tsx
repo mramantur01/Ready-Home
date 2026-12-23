@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Circle, Clock, Hammer, X } from 'lucide-react';
 import type { BookingRecord, Lang, ProjectStageStatus } from '../types.ts';
+import { checklistFor, checklistLabel } from '../data/acceptanceChecklist.ts';
 import { apiFetch } from '../apiClient.ts';
 import { formatKgs } from '../i18n.ts';
 
@@ -29,6 +30,12 @@ interface ProjectTimelineProps {
   onUpdated: (b: BookingRecord) => void;
 }
 
+const CHECK = {
+  ru: { title: 'Проверьте перед приёмкой:', hint: 'Если что-то не так — не принимайте, напишите в «Чат по объекту» ниже.' },
+  ky: { title: 'Кабыл алуудан мурун текшериңиз:', hint: 'Бир нерсе туура эмес болсо — кабыл албаңыз, төмөндөгү чатка жазыңыз.' },
+  en: { title: 'Check before accepting:', hint: 'If something is wrong, do not accept — write in the project chat below.' },
+} as const;
+
 // Client cabinet: renovation progress with stage acceptance, payments and photo reports.
 export function ProjectTimeline({ booking, lang, onUpdated }: ProjectTimelineProps) {
   const t = T[lang];
@@ -37,6 +44,8 @@ export function ProjectTimeline({ booking, lang, onUpdated }: ProjectTimelinePro
   const [busy, setBusy] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState<string | null>(null);
+  const [ticks, setTicks] = useState<string[]>([]);
   if (!project || project.stages.length === 0) return null;
 
   const total = project.stages.reduce((s, x) => s + x.amountKgs, 0);
@@ -44,17 +53,20 @@ export function ProjectTimeline({ booking, lang, onUpdated }: ProjectTimelinePro
   const done = project.stages.filter((s) => s.status === 'accepted').length;
   const pct = Math.round((done / project.stages.length) * 100);
 
-  const accept = async (stageId: string, name: string) => {
-    if (!window.confirm(t.confirm(name))) return;
+  const accept = async (stageId: string) => {
     setBusy(stageId);
     setError('');
     const res = await apiFetch<{ ok?: boolean; booking?: BookingRecord; error?: string }>('/api/account', {
       method: 'POST',
       auth: 'client',
-      body: JSON.stringify({ action: 'accept-stage', bookingId: booking.id, stageId }),
+      body: JSON.stringify({ action: 'accept-stage', bookingId: booking.id, stageId, checked: ticks }),
     });
     setBusy('');
-    if (res.ok && res.data.booking) onUpdated(res.data.booking);
+    if (res.ok && res.data.booking) {
+      setChecking(null);
+      setTicks([]);
+      onUpdated(res.data.booking);
+    }
     else setError(res.data.error || t.fail);
   };
 
@@ -94,13 +106,41 @@ export function ProjectTimeline({ booking, lang, onUpdated }: ProjectTimelinePro
                   <button
                     type="button"
                     disabled={busy === s.id}
-                    onClick={() => void accept(s.id, s.name)}
+                    onClick={() => {
+                      setChecking(checking === s.id ? null : s.id);
+                      setTicks([]);
+                    }}
                     className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                   >
                     {t.accept}
                   </button>
                 )}
               </div>
+              {checking === s.id && s.status === 'ready' && (
+                <div className="mt-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 p-2.5 space-y-1.5">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">{CHECK[lang].title}</div>
+                  {checklistFor(s.id).map((item) => (
+                    <label key={item.key} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 accent-emerald-600"
+                        checked={ticks.includes(item.key)}
+                        onChange={(e) => setTicks(e.target.checked ? [...ticks, item.key] : ticks.filter((k) => k !== item.key))}
+                      />
+                      {checklistLabel(item, lang)}
+                    </label>
+                  ))}
+                  <p className="text-[11px] text-slate-500">{CHECK[lang].hint}</p>
+                  <button
+                    type="button"
+                    disabled={busy === s.id || checklistFor(s.id).some((i) => !ticks.includes(i.key))}
+                    onClick={() => void accept(s.id)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                  >
+                    {t.accept}
+                  </button>
+                </div>
+              )}
               {s.photos.length > 0 && (
                 <div className="mt-2 flex gap-1.5 overflow-x-auto">
                   {s.photos.map((ph) => (
