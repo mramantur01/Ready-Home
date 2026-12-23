@@ -352,6 +352,6 @@ fs.writeFileSync(
     .map((u) => `  <url><loc>${SITE}${u}</loc><lastmod>${today}</lastmod></url>`)
     .join('\n')}\n</urlset>\n`,
 );
-fs.writeFileSync(path.join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${SITE}/sitemap.xml\n`);
+fs.writeFileSync(path.join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /prorab\nSitemap: ${SITE}/sitemap.xml\n`);
 
 console.log(`SEO: ${pages.length} pages + sitemap.xml for ${SITE}`);

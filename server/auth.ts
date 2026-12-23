@@ -4,7 +4,8 @@ import type { Request, Response } from 'express';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 export interface SessionPayload {
-  role: 'client' | 'admin';
+  role: 'client' | 'admin' | 'foreman';
+  masterId?: string; // foreman sessions: whose projects they may see
   phone?: string;
   name?: string;
   exp: number;
@@ -56,7 +57,7 @@ export function verifySessionToken(token: string | undefined): SessionPayload | 
     if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
       return null;
     }
-    if (parsed.role !== 'client' && parsed.role !== 'admin') return null;
+    if (parsed.role !== 'client' && parsed.role !== 'admin' && parsed.role !== 'foreman') return null;
     return parsed;
   } catch {
     return null;
@@ -82,7 +83,11 @@ export function parseCookies(cookieHeader: string | undefined): Record<string, s
   return out;
 }
 
-export function extractSession(req: Request, cookieName: string, expectedRole: 'client' | 'admin'): SessionPayload | null {
+export function extractSession(
+  req: Request,
+  cookieName: string,
+  expectedRole: 'client' | 'admin' | 'foreman',
+): SessionPayload | null {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();

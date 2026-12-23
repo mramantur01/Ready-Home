@@ -60,6 +60,8 @@ import { referralCode } from './src/data/referral.ts';
 import { aiEnabled, chat as aiChat, designFromPhoto, resetAiKeyCache, testKey, type ChatMessage } from './server/ai.ts';
 
 const CLIENT_COOKIE = 'rh_client_session';
+const FOREMAN_COOKIE = 'rh_foreman_session';
+const FOREMAN_TTL_SEC = 14 * 24 * 60 * 60; // two weeks on the foreman's phone
 const ADMIN_COOKIE = 'rh_admin_session';
 const CLIENT_TTL_SEC = 30 * 24 * 60 * 60; // 30 days
 const ADMIN_TTL_SEC = 12 * 60 * 60; // 12 hours
@@ -842,7 +844,7 @@ export function createApp() {
   // QUICK LEAD (/api/leads): name + phone, no account needed
   // ------------------------------------------------------------------
   app.post('/api/photos', async (req, res) => {
-    const admin = extractSession(req, ADMIN_COOKIE, 'admin');
+    const admin = extractSession(req, ADMIN_COOKIE, 'admin') || extractSession(req, FOREMAN_COOKIE, 'foreman');
     if (!admin) {
       res.status(401).json({ error: 'Доступ только для администратора.' });
       return;
@@ -1069,6 +1071,146 @@ export function createApp() {
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(body + '\r\n');
+  });
+
+  // ------------------------------------------------------------------
+  // FOREMEN: own login per master; see only their projects, no prices.
+  // The admin creates/revokes a password per master (hash kept as a server secret).
+  // ------------------------------------------------------------------
+  app.post('/api/admin/foreman-access', async (req, res) => {
+    if (!extractSession(req, ADMIN_COOKIE, 'admin')) {
+      res.status(401).json({ error: 'Доступ только для администратора.' });
+      return;
+    }
+    const db = await getDb();
+    const action = clampStr(req.body?.action, 20);
+    if (action === 'list') {
+      const list = await Promise.all(
+        db.content.masters.map(async (m) => ({ masterId: m.id, name: m.name, enabled: Boolean(await getSecret(`foreman:${m.id}`)) })),
+      );
+      res.json({ list });
+      return;
+    }
+    const masterId = clampStr(req.body?.masterId, 50);
+    if (!db.content.masters.some((m) => m.id === masterId)) {
+      res.status(404).json({ error: 'Специалист не найден.' });
+      return;
+    }
+    if (action === 'revoke') {
+      await setSecret(`foreman:${masterId}`, '');
+      res.json({ ok: true });
+      return;
+    }
+    // create: readable one-time password, shown to the admin once
+    const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const password = Array.from(crypto.randomBytes(10), (b) => alphabet[b % alphabet.length]).join('');
+    await setSecret(`foreman:${masterId}`, hashPassword(password));
+    res.json({ ok: true, password });
+  });
+
+  app.post('/api/foreman/login', async (req, res) => {
+    if (req.body?.action === 'logout') {
+      clearAuthCookie(res, FOREMAN_COOKIE);
+      res.json({ ok: true });
+      return;
+    }
+    const lockKey = `foreman:${ipKey(req)}`;
+    if ((await failCount(lockKey)) >= LOGIN_MAX_FAILS) {
+      res.status(429).json({ error: LOCKED_MSG });
+      return;
+    }
+    const db = await getDb();
+    const masterId = clampStr(req.body?.masterId, 50);
+    const password = clampStr(req.body?.password, 128);
+    const master = db.content.masters.find((m) => m.id === masterId);
+    const hash = master ? await getSecret(`foreman:${master.id}`) : '';
+    if (!master || !hash || !verifyPassword(password, hash)) {
+      await authDelay();
+      const fails = await recordFail(lockKey, LOGIN_LOCK_SEC);
+      res.status(fails >= LOGIN_MAX_FAILS ? 429 : 401).json({ error: fails >= LOGIN_MAX_FAILS ? LOCKED_MSG : 'Неверный пароль.' });
+      return;
+    }
+    await clearFails(lockKey);
+    const token = signSessionToken({ role: 'foreman', masterId: master.id, name: master.name, exp: Date.now() + FOREMAN_TTL_SEC * 1000 });
+    setAuthCookie(res, FOREMAN_COOKIE, token, FOREMAN_TTL_SEC);
+    res.json({ ok: true, token, name: master.name });
+  });
+
+  // What a foreman sees: their bookings without prices, payments or other clients.
+  const foremanView = (b: BookingRecord) => ({
+    id: b.id,
+    clientName: b.clientName,
+    phone: b.phone,
+    complexOrDistrict: b.complexOrDistrict,
+    addressDetails: b.addressDetails,
+    areaSqm: b.areaSqm,
+    roomsCount: b.roomsCount,
+    date: b.date,
+    time: b.time,
+    status: b.status,
+    comment: b.comment,
+    materialTier: b.materialTier,
+    works: b.workEstimate?.lines.map((l) => ({ id: l.id, stage: l.stage, name: l.name, qty: l.qty, unit: l.unit })) || [],
+    finishes: b.workEstimate?.finishes || {},
+    stages: (b.project?.stages || []).map((st) => ({ id: st.id, name: st.name, status: st.status, photos: st.photos })),
+  });
+
+  app.get('/api/foreman/bookings', async (req, res) => {
+    const session = extractSession(req, FOREMAN_COOKIE, 'foreman');
+    if (!session?.masterId) {
+      res.status(401).json({ error: 'Войдите как прораб.' });
+      return;
+    }
+    // revoked access ends existing sessions too
+    if (!(await getSecret(`foreman:${session.masterId}`))) {
+      clearAuthCookie(res, FOREMAN_COOKIE);
+      res.status(401).json({ error: 'Доступ отключён администратором.' });
+      return;
+    }
+    const db = await getDb();
+    const list = db.bookings.filter((b) => b.masterId === session.masterId && b.status !== 'cancelled').map(foremanView);
+    res.json({ name: session.name, bookings: list, finishCatalog: db.content.finishCatalog });
+  });
+
+  // Foreman may move a stage to "in progress" / "ready for acceptance" and add or remove photos.
+  app.patch('/api/foreman/stage', async (req, res) => {
+    const session = extractSession(req, FOREMAN_COOKIE, 'foreman');
+    if (!session?.masterId || !(await getSecret(`foreman:${session.masterId}`))) {
+      res.status(401).json({ error: 'Войдите как прораб.' });
+      return;
+    }
+    const db = await getDb();
+    const booking = db.bookings.find((b) => b.id === clampStr(req.body?.bookingId, 24) && b.masterId === session.masterId);
+    const stage = booking?.project?.stages.find((st) => st.id === clampStr(req.body?.stageId, 40));
+    if (!booking || !stage) {
+      res.status(404).json({ error: 'Этап не найден.' });
+      return;
+    }
+    const status = req.body?.status;
+    if (status !== undefined) {
+      if (!['in_progress', 'ready'].includes(status) || stage.status === 'accepted') {
+        res.status(400).json({ error: 'Этот статус может поставить только администратор или клиент.' });
+        return;
+      }
+      stage.status = status;
+      if (status === 'ready') {
+        void sendTelegramNotification(`📋 ${booking.id}: прораб ${session.name} отметил этап «${stage.name}» готовым — клиент ${booking.clientName} может принять его в кабинете.`);
+      }
+    }
+    const add = Array.isArray(req.body?.addPhotos) ? (req.body.addPhotos as unknown[]) : [];
+    for (const id of add.slice(0, 20)) {
+      if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id) && !stage.photos.some((ph) => ph.id === id)) {
+        stage.photos.push({ id, at: new Date().toISOString() });
+      }
+    }
+    const remove = typeof req.body?.removePhoto === 'string' ? req.body.removePhoto : '';
+    if (remove && stage.photos.some((ph) => ph.id === remove)) {
+      stage.photos = stage.photos.filter((ph) => ph.id !== remove);
+      void deletePhoto(remove);
+    }
+    stage.photos = stage.photos.slice(-60);
+    await saveDb(db);
+    res.json({ ok: true, booking: foremanView(booking) });
   });
 
   app.post('/api/ai/chat', async (req, res) => {

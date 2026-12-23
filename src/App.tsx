@@ -50,6 +50,7 @@ const BookingModal = lazy(() => import('./components/BookingModal.tsx').then((m)
 const ClientCabinetModal = lazy(() =>
   import('./components/ClientCabinetModal.tsx').then((m) => ({ default: m.ClientCabinetModal })),
 );
+const ForemanApp = lazy(() => import('./components/ForemanApp.tsx'));
 const AdminPanelModal = lazy(() => import('./components/AdminPanelModal.tsx').then((m) => ({ default: m.AdminPanelModal })));
 import { FloatingWhatsApp } from './components/FloatingWhatsApp.tsx';
 
@@ -325,6 +326,14 @@ export default function App() {
   }, [reviews]);
 
   const tickerText = tLoc(content.tickerText, lang);
+
+  if (window.location.pathname.replace(/\/+$/, '') === '/prorab') {
+    return (
+      <Suspense fallback={null}>
+        <ForemanApp content={content} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#131d33] dark:text-slate-100 transition-colors duration-200">

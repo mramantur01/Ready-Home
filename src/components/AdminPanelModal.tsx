@@ -30,6 +30,7 @@ import { PlaceholderChecklist } from './PlaceholderChecklist.tsx';
 import { ClientMessageButtons } from './ClientMessageButtons.tsx';
 import { CalendarLinks } from './CalendarLinks.tsx';
 import { CrmPipeline, DueCalls } from './CrmPipeline.tsx';
+import { ForemanAccess } from './ForemanAccess.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -1165,6 +1166,7 @@ export function AdminPanelModal({
               {/* 5. MASTERS */}
               {activeTab === 'masters' && (
                 <div className="space-y-3">
+                  <ForemanAccess />
                   <div className="flex justify-between items-center">
                     <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Команда и прорабы</h4>
                     <button
