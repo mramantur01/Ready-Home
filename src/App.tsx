@@ -1160,6 +1160,7 @@ export default function App() {
             <a href="#estimate" className="hover:text-amber-500">Смета</a>
             <a href="/remont/" className="hover:text-amber-500">Ремонт по планировкам</a>
             <a href="/ceny-na-remont" className="hover:text-amber-500">Цены на работы</a>
+            <a href="/stati/" className="hover:text-amber-500">Статьи</a>
             <a href="#portfolio" className="hover:text-amber-500">До / После</a>
             <a href="#contacts" className="hover:text-amber-500">Контакты</a>
             <button

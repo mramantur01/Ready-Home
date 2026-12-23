@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "vite build && tsx scripts/build-seo.ts",
+  "buildCommand": "tsx --test tests/*.test.ts && vite build && tsx scripts/build-seo.ts",
   "outputDirectory": "dist",
   "crons": [
     {

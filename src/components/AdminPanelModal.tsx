@@ -320,8 +320,8 @@ export function AdminPanelModal({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 overflow-y-auto">
-      <div className="relative w-full max-w-6xl rounded-3xl bg-white dark:bg-[#131d33] border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden my-auto max-h-[94vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-slate-950/80 overflow-y-auto">
+      <div className="relative w-full max-w-6xl rounded-none sm:rounded-3xl bg-white dark:bg-[#131d33] border-0 sm:border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden sm:my-auto h-[100dvh] sm:h-auto max-h-[100dvh] sm:max-h-[94vh] flex flex-col">
         {/* Top Bar */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">

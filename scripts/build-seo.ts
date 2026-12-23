@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { TYPICAL_LAYOUTS, layoutTitle } from '../src/data/layoutCatalog.ts';
-import { computeWorkEstimate, defaultSelections, DEFAULT_PRICE_LIST, WORK_STAGES, WORK_UNIT_LABELS } from '../src/data/workCatalog.ts';
+import { computeQuantities, computeWorkEstimate, defaultSelections, DEFAULT_PRICE_LIST, WORK_STAGES, WORK_UNIT_LABELS } from '../src/data/workCatalog.ts';
+import { buyLabel, computeShoppingList } from '../src/data/materialsCatalog.ts';
 import { DEFAULT_SITE_CONTENT } from '../src/data/defaultContent.ts';
 import { encodeEstimate } from '../src/data/estimateShare.ts';
 import type { ApartmentLayout, ApartmentParams, MaterialTier } from '../src/types.ts';
@@ -76,7 +77,7 @@ function page(opts: { slug: string; title: string; description: string; h1: stri
 ${opts.body}
 </main>
 <footer>
-<p><a href="/remont/">Все планировки</a> · <a href="/ceny-na-remont">Цены на ремонтные работы</a> · <a href="/#contacts">Контакты</a></p>
+<p><a href="/remont/">Все планировки</a> · <a href="/ceny-na-remont">Цены на ремонтные работы</a> · <a href="/stati/">Статьи</a> · <a href="/#contacts">Контакты</a></p>
 <p>${esc(contacts.address.ru)} · ${esc(contacts.phone)}</p>
 </footer>
 </body></html>`;
@@ -184,6 +185,128 @@ tr.querySelector('[data-k=work]').textContent=f(i.workPrice)+u;
 var m=i.materialPrice||{};tr.querySelector('[data-k=mat]').textContent=m.standard?f(m.standard)+' – '+f(m.premium)+u:'—';});}).catch(function(){});
 })();
 </script>`,
+    }),
+  });
+}
+
+// ---------------- Articles (/stati/…) ----------------
+// Practical guides that answer common search questions and lead into the estimate.
+// Numbers come from the built-in price list and consumption norms, so they match the calculator.
+const articles: Array<{ slug: string; title: string; description: string; h1: string; body: string }> = [];
+{
+  const base: ApartmentParams = { rooms: 2, areaSqm: 64, ceilingHeight: 2.7, bathrooms: 1, propertyType: 'newbuild', tier: 'comfort' };
+  const q = computeQuantities(base);
+  const bathIds = ['w-floor-waterproof', 'w-tile-bath-walls', 'w-tile-bath-floor', 'w-pl-points', 'w-pl-fixtures'];
+  const bathSel = bathIds.map((id) => {
+    const item = DEFAULT_PRICE_LIST.find((i) => i.id === id)!;
+    const qty = id === 'w-pl-points' ? 5 : id === 'w-pl-fixtures' ? 4 : q[item.basis];
+    return { id, qty };
+  });
+  const bath = (tier: MaterialTier) => computeWorkEstimate(DEFAULT_PRICE_LIST, { ...base, tier }, bathSel);
+  const bathRows = bath('comfort')
+    .lines.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty} ${WORK_UNIT_LABELS[l.unit].ru}</td><td class="n">${kgs(l.workKgs + l.materialsKgs)}</td></tr>`)
+    .join('');
+  articles.push({
+    slug: '/stati/skolko-stoit-remont-vannoy',
+    title: 'Сколько стоит ремонт ванной комнаты в Бишкеке — расчёт по работам | READY HOME',
+    description: 'Из чего складывается цена ремонта санузла: гидроизоляция, плитка, разводка труб, сантехника. Пример расчёта для ванной 4 м² по классам материалов.',
+    h1: 'Сколько стоит ремонт ванной комнаты в Бишкеке',
+    body: `<p class="lead">Ванная — самая дорогая комната на квадратный метр: здесь гидроизоляция, плитка на стены и пол, трубы и сантехника. Ниже — расчёт для типичного санузла около ${q.bath_floor} м² пола и ${q.bath_walls} м² стен под плитку.</p>
+<h2>Пример: класс «Комфорт»</h2>
+<div class="tw"><table><thead><tr><th>Работа</th><th class="n">Объём</th><th class="n">Работа + материалы</th></tr></thead><tbody>${bathRows}</tbody></table></div>
+<p><b>Итого:</b> «Стандарт» ≈ ${kgs(round1000(bath('standard').totalKgs))}, «Комфорт» ≈ ${kgs(round1000(bath('comfort').totalKgs))}, «Премиум» ≈ ${kgs(round1000(bath('premium').totalKgs))}.</p>
+<h2>Что сильнее всего влияет на цену</h2>
+<ul><li><b>Плитка.</b> Крупный формат и мрамор дороже и в материале, и в укладке.</li><li><b>Сантехника.</b> Инсталляция, тропический душ и смесители премиум-класса могут стоить больше всей отделки.</li><li><b>Гидроизоляция.</b> Экономить на ней нельзя — протечка к соседям обходится дороже всего ремонта.</li></ul>
+<a class="cta" href="/#estimate">Посчитать свою ванную в смете</a>`,
+  });
+
+  articles.push({
+    slug: '/stati/etapy-remonta-kvartiry',
+    title: 'Этапы ремонта квартиры по порядку: от демонтажа до уборки | READY HOME',
+    description: 'В каком порядке делать ремонт квартиры: черновые и чистовые работы, что нельзя менять местами и сколько длится каждый этап.',
+    h1: 'Этапы ремонта квартиры: правильный порядок',
+    body: `<p class="lead">Порядок работ важнее, чем кажется: если покрасить стены до штробления под проводку или положить ламинат до потолка, часть работы придётся переделывать.</p>
+<ol>
+<li><b>Демонтаж</b> — только во вторичке: снять старые покрытия до основания.</li>
+<li><b>Черновая электрика и сантехника</b> — штробы, кабели, трубы. Всё, что будет спрятано в стенах, делается до штукатурки.</li>
+<li><b>Штукатурка стен</b> по маякам — выравнивает геометрию. Сохнет от недели.</li>
+<li><b>Стяжка пола и гидроизоляция</b> санузла. Стяжке нужно время набрать прочность перед укладкой покрытия.</li>
+<li><b>Плитка</b> в санузле и на кухне.</li>
+<li><b>Шпаклёвка и покраска</b> (или обои) — после всех «грязных» работ.</li>
+<li><b>Потолок</b> — натяжной ставят после покраски стен.</li>
+<li><b>Напольное покрытие и плинтус.</b></li>
+<li><b>Двери.</b></li>
+<li><b>Чистовая электрика и сантехника</b> — розетки, светильники, смесители.</li>
+<li><b>Уборка</b> и приёмка.</li>
+</ol>
+<p>Для 2-комнатной квартиры около 64 м² весь цикл занимает в среднем ${estimateFor(TYPICAL_LAYOUTS.find((l) => l.rooms === 2)!, 'comfort').days} дней. Точный срок по вашим этапам считает онлайн-смета.</p>
+<a class="cta" href="/#estimate">Рассчитать этапы и сроки для своей квартиры</a>`,
+  });
+
+  articles.push({
+    slug: '/stati/kak-prinyat-remont',
+    title: 'Как принять ремонт у бригады: чек-лист приёмки этапов | READY HOME',
+    description: 'Что проверять при приёмке штукатурки, стяжки, плитки, электрики и сантехники. Простой чек-лист для заказчика.',
+    h1: 'Как принять ремонт у бригады: чек-лист',
+    body: `<p class="lead">Принимайте каждый этап отдельно, пока ошибки ещё легко исправить. Вот что можно проверить самому, без специальных знаний.</p>
+<h2>Стены после штукатурки</h2><ul><li>Приложите длинное правило (2 м): просветы не больше 2–3 мм.</li><li>Углы ровные, без трещин и «бухтящих» участков при простукивании.</li></ul>
+<h2>Стяжка пола</h2><ul><li>Нет трещин, поверхность не крошится.</li><li>Перепад по правилу 2 м — не больше 2 мм (для ламината это важно).</li></ul>
+<h2>Плитка</h2><ul><li>Швы одинаковой ширины, без перепадов между плитками.</li><li>При простукивании нет пустот под плиткой.</li><li>Гидроизоляция заведена на стены в душевой зоне — попросите фото до укладки.</li></ul>
+<h2>Электрика и сантехника</h2><ul><li>Все розетки работают, автоматы в щите подписаны.</li><li>Трубы проверены давлением, нет подтёков после включения воды.</li><li>Попросите фото стен со штробами до штукатурки — пригодится, чтобы не попасть дрелью в кабель.</li></ul>
+<p>В личном кабинете READY HOME каждый этап приходит с фото-отчётом, и вы принимаете его кнопкой «Принять этап».</p>
+<a class="cta" href="/#estimate">Посмотреть этапы и цены</a>`,
+  });
+
+  articles.push({
+    slug: '/stati/laminat-ili-plitka',
+    title: 'Ламинат или плитка на пол: что выбрать для квартиры | READY HOME',
+    description: 'Сравнение ламината и керамогранита: цена за м², износостойкость, влага, тёплый пол. Что класть в комнатах, на кухне и в коридоре.',
+    h1: 'Ламинат или плитка: что выбрать для пола',
+    body: (() => {
+      const lam = DEFAULT_PRICE_LIST.find((i) => i.id === 'w-floor-laminate')!;
+      const tile = DEFAULT_PRICE_LIST.find((i) => i.id === 'w-tile-bath-floor')!;
+      return `<p class="lead">Коротко: ламинат — для комнат, керамогранит — для санузла, прихожей и часто кухни. Разберём почему.</p>
+<div class="tw"><table><thead><tr><th></th><th>Ламинат</th><th>Керамогранит</th></tr></thead><tbody>
+<tr><td>Цена работы за м²</td><td>${kgs(lam.workPrice)}</td><td>${kgs(tile.workPrice)}</td></tr>
+<tr><td>Материал за м² (Стандарт–Премиум)</td><td>${kgs(lam.materialPrice.standard)} – ${kgs(lam.materialPrice.premium)}</td><td>${kgs(tile.materialPrice.standard)} – ${kgs(tile.materialPrice.premium)}</td></tr>
+<tr><td>Вода</td><td>Боится долгой влаги</td><td>Не боится</td></tr>
+<tr><td>Ощущение</td><td>Тёплый, тише шаги</td><td>Холодный без тёплого пола</td></tr>
+<tr><td>Срок службы</td><td>10–15 лет</td><td>20+ лет</td></tr>
+</tbody></table></div>
+<h2>Что выбрать</h2><ul><li><b>Комнаты</b> — ламинат 32–33 класса: приятнее и дешевле в укладке.</li><li><b>Санузел</b> — только плитка или керамогранит.</li><li><b>Прихожая и кухня</b> — керамогранит у входа и у мойки, где грязь и вода; можно сочетать с ламинатом через порожек.</li></ul>
+<a class="cta" href="/#estimate">Сравнить варианты в смете</a>`;
+    })(),
+  });
+
+  const shop = computeShoppingList(computeWorkEstimate(DEFAULT_PRICE_LIST, base, defaultSelections(DEFAULT_PRICE_LIST, base)));
+  const pick = ['Штукатурка гипсовая', 'Пескобетон', 'Шпаклёвка стартовая', 'Шпаклёвка финишная', 'Краска интерьерная', 'Ламинат', 'Клей плиточный', 'Плитка настенная'];
+  const shopRows = shop
+    .filter((i) => pick.some((p) => i.name.startsWith(p)))
+    .map((i) => `<tr><td>${esc(i.name)}</td><td class="n">${esc(buyLabel(i))}</td></tr>`)
+    .join('');
+  articles.push({
+    slug: '/stati/skolko-materialov-na-remont',
+    title: 'Сколько материалов нужно на ремонт 2-комнатной квартиры | READY HOME',
+    description: 'Сколько мешков штукатурки, шпаклёвки, стяжки, литров краски и упаковок ламината нужно на квартиру 64 м². Нормы расхода с запасом.',
+    h1: 'Сколько материалов нужно на ремонт квартиры',
+    body: `<p class="lead">Расчёт для 2-комнатной квартиры 64 м² с потолками 2,7 м по средним нормам расхода и с запасом на подрезку. Точный список составляет прораб после замера.</p>
+<div class="tw"><table><thead><tr><th>Материал</th><th class="n">Сколько купить</th></tr></thead><tbody>${shopRows}</tbody></table></div>
+<h2>Нормы расхода, которые мы используем</h2><ul><li>Гипсовая штукатурка — около 13 кг/м² при слое 1,5 см.</li><li>Стяжка 5 см — около 100 кг сухой смеси на м².</li><li>Шпаклёвка в 2 слоя — около 2 кг/м².</li><li>Краска в 2 слоя — около 0,25 л/м².</li></ul>
+<a class="cta" href="/#estimate">Получить список закупки для своей квартиры</a>`,
+  });
+}
+
+for (const a of articles) pages.push({ slug: a.slug, html: page(a) });
+{
+  const slug = '/stati/';
+  pages.push({
+    slug,
+    html: page({
+      slug,
+      title: 'Статьи о ремонте квартир в Бишкеке | READY HOME',
+      description: 'Цены, этапы, приёмка работ и расчёт материалов — практичные статьи о ремонте квартиры.',
+      h1: 'Статьи о ремонте',
+      body: `<div class="cards">${articles.map((a) => `<a class="card" href="${a.slug}"><b>${esc(a.h1)}</b><span class="muted">${esc(a.description)}</span></a>`).join('')}</div>`,
     }),
   });
 }

@@ -1,15 +1,20 @@
 import { useState } from 'react';
 import { CheckCircle2, Circle, Clock, Hammer, X } from 'lucide-react';
-import type { BookingRecord, ProjectStageStatus } from '../types.ts';
+import type { BookingRecord, Lang, ProjectStageStatus } from '../types.ts';
 import { apiFetch } from '../apiClient.ts';
 import { formatKgs } from '../i18n.ts';
 
-const LABEL: Record<ProjectStageStatus, string> = {
-  planned: 'Запланирован',
-  in_progress: 'В работе',
-  ready: 'Готов — проверьте и примите',
-  accepted: 'Принят',
+const LABELS: Record<Lang, Record<ProjectStageStatus, string>> = {
+  ru: { planned: 'Запланирован', in_progress: 'В работе', ready: 'Готов — проверьте и примите', accepted: 'Принят' },
+  ky: { planned: 'Пландалган', in_progress: 'Иштелүүдө', ready: 'Даяр — текшерип, кабыл алыңыз', accepted: 'Кабыл алынды' },
+  en: { planned: 'Planned', in_progress: 'In progress', ready: 'Ready — please check and accept', accepted: 'Accepted' },
 };
+
+const T = {
+  ru: { progress: 'Ход ремонта', paid: 'Оплачено', of: 'из', accept: 'Принять этап', confirm: (n: string) => `Подтвердить, что этап «${n}» выполнен и вы его принимаете?`, fail: 'Не удалось подтвердить. Попробуйте ещё раз.', open: 'Открыть фото', close: 'Закрыть' },
+  ky: { progress: 'Оңдоонун жүрүшү', paid: 'Төлөндү', of: '/', accept: 'Этапты кабыл алуу', confirm: (n: string) => `«${n}» этабы аткарылганын жана кабыл алганыңызды тастыктайсызбы?`, fail: 'Тастыкталган жок. Кайра аракет кылыңыз.', open: 'Сүрөттү ачуу', close: 'Жабуу' },
+  en: { progress: 'Renovation progress', paid: 'Paid', of: 'of', accept: 'Accept stage', confirm: (n: string) => `Confirm that the "${n}" stage is done and you accept it?`, fail: 'Could not confirm. Please try again.', open: 'Open photo', close: 'Close' },
+} as const;
 
 const ICON: Record<ProjectStageStatus, typeof Circle> = {
   planned: Circle,
@@ -20,11 +25,14 @@ const ICON: Record<ProjectStageStatus, typeof Circle> = {
 
 interface ProjectTimelineProps {
   booking: BookingRecord;
+  lang: Lang;
   onUpdated: (b: BookingRecord) => void;
 }
 
 // Client cabinet: renovation progress with stage acceptance, payments and photo reports.
-export function ProjectTimeline({ booking, onUpdated }: ProjectTimelineProps) {
+export function ProjectTimeline({ booking, lang, onUpdated }: ProjectTimelineProps) {
+  const t = T[lang];
+  const LABEL = LABELS[lang];
   const project = booking.project;
   const [busy, setBusy] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
@@ -37,7 +45,7 @@ export function ProjectTimeline({ booking, onUpdated }: ProjectTimelineProps) {
   const pct = Math.round((done / project.stages.length) * 100);
 
   const accept = async (stageId: string, name: string) => {
-    if (!window.confirm(`Подтвердить, что этап «${name}» выполнен и вы его принимаете?`)) return;
+    if (!window.confirm(t.confirm(name))) return;
     setBusy(stageId);
     setError('');
     const res = await apiFetch<{ ok?: boolean; booking?: BookingRecord; error?: string }>('/api/account', {
@@ -47,15 +55,15 @@ export function ProjectTimeline({ booking, onUpdated }: ProjectTimelineProps) {
     });
     setBusy('');
     if (res.ok && res.data.booking) onUpdated(res.data.booking);
-    else setError(res.data.error || 'Не удалось подтвердить. Попробуйте ещё раз.');
+    else setError(res.data.error || t.fail);
   };
 
   return (
     <div className="mt-3 pt-3 border-t border-slate-200 dark:border-white/10 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-slate-900 dark:text-white">Ход ремонта: {pct}%</span>
+        <span className="font-semibold text-slate-900 dark:text-white">{t.progress}: {pct}%</span>
         <span className="text-slate-500 dark:text-slate-400 tabular-nums">
-          Оплачено {formatKgs(paid)} из {formatKgs(total)}
+          {t.paid} {formatKgs(paid)} {t.of} {formatKgs(total)}
         </span>
       </div>
       <div className="h-2 rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
@@ -89,14 +97,14 @@ export function ProjectTimeline({ booking, onUpdated }: ProjectTimelineProps) {
                     onClick={() => void accept(s.id, s.name)}
                     className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                   >
-                    Принять этап
+                    {t.accept}
                   </button>
                 )}
               </div>
               {s.photos.length > 0 && (
                 <div className="mt-2 flex gap-1.5 overflow-x-auto">
                   {s.photos.map((ph) => (
-                    <button key={ph.id} type="button" onClick={() => setPhoto(ph.id)} className="shrink-0 cursor-zoom-in" aria-label="Открыть фото">
+                    <button key={ph.id} type="button" onClick={() => setPhoto(ph.id)} className="shrink-0 cursor-zoom-in" aria-label={t.open}>
                       <img src={`/api/photo/${ph.id}`} alt={ph.caption || s.name} loading="lazy" className="w-16 h-16 object-cover rounded-lg" />
                     </button>
                   ))}
@@ -109,7 +117,7 @@ export function ProjectTimeline({ booking, onUpdated }: ProjectTimelineProps) {
       {error && <p className="text-xs text-rose-500" role="alert">{error}</p>}
       {photo && (
         <div className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4" role="dialog" aria-modal="true" onClick={() => setPhoto(null)}>
-          <button type="button" className="absolute top-4 right-4 text-white p-2 cursor-pointer" aria-label="Закрыть">
+          <button type="button" className="absolute top-4 right-4 text-white p-2 cursor-pointer" aria-label={t.close}>
             <X className="w-6 h-6" />
           </button>
           <img src={`/api/photo/${photo}`} alt="" className="max-w-full max-h-full rounded-lg" />

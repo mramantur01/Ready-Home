@@ -527,7 +527,8 @@ export function BookingModal({
                   </label>
                   <div>
                     <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1.5 inline-flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-amber-500" /> Выберите день — показаны только свободные окна
+                      <Calendar className="w-3.5 h-3.5 text-amber-500" />{' '}
+                      {lang === 'en' ? 'Pick a day — only free slots are shown' : lang === 'ky' ? 'Күндү тандаңыз — бош убакыттар гана көрсөтүлөт' : 'Выберите день — показаны только свободные окна'}
                     </label>
                     {!calendar ? (
                       <div className="h-16 rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse" />
@@ -553,10 +554,20 @@ export function BookingModal({
                               }`}
                             >
                               <div className="text-[10px] uppercase">
-                                {['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][d.weekday]}
+                                {(lang === 'en'
+                                  ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+                                  : lang === 'ky'
+                                    ? ['Жк', 'Дш', 'Шш', 'Шр', 'Бш', 'Жм', 'Иш']
+                                    : ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'])[d.weekday]}
                               </div>
                               <div className="text-base font-bold tabular-nums">{dt.getUTCDate()}</div>
-                              <div className="text-[10px]">{d.closed ? 'вых.' : free ? `${free} окон` : 'занято'}</div>
+                              <div className="text-[10px]">
+                                {d.closed
+                                  ? lang === 'en' ? 'closed' : lang === 'ky' ? 'дем алыш' : 'вых.'
+                                  : free
+                                    ? `${free} ${lang === 'en' ? 'free' : lang === 'ky' ? 'бош' : 'окон'}`
+                                    : lang === 'en' ? 'full' : lang === 'ky' ? 'бош эмес' : 'занято'}
+                              </div>
                             </button>
                           );
                         })}
@@ -566,7 +577,7 @@ export function BookingModal({
 
                   <div>
                     <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1.5">
-                      Время визита
+                      {lang === 'en' ? 'Visit time' : lang === 'ky' ? 'Келүү убактысы' : 'Время визита'}
                     </label>
                     <div className="grid grid-cols-3 gap-2">
                       {(calendar?.find((d) => d.date === date)?.slots || []).map((slot) => (

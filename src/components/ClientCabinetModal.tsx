@@ -550,6 +550,7 @@ export function ClientCabinetModal({
                           </div>
                           <ProjectTimeline
                             booking={b}
+                            lang={lang}
                             onUpdated={(nb) => onAuthChange(profile, bookings.map((x) => (x.id === nb.id ? nb : x)))}
                           />
                         </div>
@@ -621,7 +622,7 @@ export function ClientCabinetModal({
                     )}
                   </div>
 
-                  <ReferralCard phone={profile.phone} config={content.referral} />
+                  <ReferralCard phone={profile.phone} config={content.referral} lang={lang} />
 
                   {profile.savedEstimates && profile.savedEstimates.length > 0 && (
                     <div>
