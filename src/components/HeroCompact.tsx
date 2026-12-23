@@ -75,7 +75,7 @@ export function HeroCompact({ content, lang, slideIdx, setSlideIdx, avgRating, o
                 transition={{ duration: 0.5 }}
                 className="absolute inset-0"
               >
-                {slide && <SmartImage src={slide.image} alt={tLoc(slide.title, lang)} className="w-full h-full object-cover" />}
+                {slide && <SmartImage src={slide.image} alt={tLoc(slide.title, lang)} className="w-full h-full object-cover" priority />}
               </motion.div>
             </AnimatePresence>
             <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />

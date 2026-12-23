@@ -175,6 +175,20 @@ export default function App() {
     captureReferralFromUrl();
   }, []);
 
+  // Links from articles and price pages: /#callback opens the 'call me back' form.
+  useEffect(() => {
+    const open = () => {
+      if (window.location.hash === '#callback') {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        requestBooking({});
+      }
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
+
   // Business details for search engines (Google, Yandex, 2GIS), built from the editable contacts.
   useEffect(() => {
     const c = content.contacts;

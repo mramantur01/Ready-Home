@@ -57,7 +57,8 @@ h1{font-size:clamp(26px,5vw,38px);line-height:1.2;color:#fff;margin:28px 0 12px}
 th{color:#94a3b8;font-weight:600;font-size:13px}.n{text-align:right;white-space:nowrap}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.card{background:#192540;border:1px solid #ffffff14;border-radius:16px;padding:16px;text-decoration:none;color:#e2e8f0}
 .card b{color:#fff;display:block}.muted{color:#94a3b8;font-size:14px}footer{padding-top:28px;padding-bottom:40px;color:#94a3b8;font-size:14px;border-top:1px solid #ffffff14;margin-top:40px}
-ol li{margin:4px 0}`;
+ol li{margin:4px 0}
+.callbar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#0c1425ee;border-top:1px solid #ffffff14;z-index:10}.callbar .cta{margin:0;padding:12px 18px}body{padding-bottom:84px}`;
 
 function page(opts: { slug: string; title: string; description: string; h1: string; body: string; extraHead?: string }): string {
   const url = `${SITE}${opts.slug}`;
@@ -70,6 +71,7 @@ function page(opts: { slug: string; title: string; description: string; h1: stri
 <meta property="og:title" content="${esc(opts.title)}"><meta property="og:description" content="${esc(opts.description)}">
 <meta property="og:type" content="website"><meta property="og:url" content="${esc(url)}"><meta property="og:locale" content="ru_RU">
 <style>${CSS}</style>${opts.extraHead || ''}
+<script defer src="/_vercel/insights/script.js"></script>
 </head><body>
 <header><a class="brand" href="/">READY <span>HOME</span></a><a href="/#estimate">Онлайн-смета</a></header>
 <main>
@@ -80,6 +82,7 @@ ${opts.body}
 <p><a href="/remont/">Все планировки</a> · <a href="/ceny-na-remont">Цены на ремонтные работы</a> · <a href="/stati/">Статьи</a> · <a href="/#contacts">Контакты</a></p>
 <p>${esc(contacts.address.ru)} · ${esc(contacts.phone)}</p>
 </footer>
+<div class="callbar"><a class="cta" href="/#callback">📞 Перезвоните мне</a><a class="cta ghost" href="https://wa.me/${esc(contacts.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a></div>
 </body></html>`;
 }
 

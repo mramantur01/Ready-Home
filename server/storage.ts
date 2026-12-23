@@ -431,3 +431,54 @@ export async function setSecret(name: string, value: string): Promise<void> {
   }
   await redis([value ? ['SET', `${P}secret:${name}`, value] : ['DEL', `${P}secret:${name}`]]);
 }
+
+// ------------------------------------------------------------------
+// Failed-login counters (brute-force protection).
+// ------------------------------------------------------------------
+export async function failCount(key: string): Promise<number> {
+  const k = `${P}fail:${key}`;
+  if (!getUpstashConfig()) {
+    const e = memHits.get(k);
+    return e && e.until > Date.now() ? e.n : 0;
+  }
+  try {
+    const [v] = await redis([['GET', k]]);
+    return Number(v) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function recordFail(key: string, windowSec: number): Promise<number> {
+  const k = `${P}fail:${key}`;
+  if (!getUpstashConfig()) {
+    const now = Date.now();
+    const cur = memHits.get(k);
+    const e = cur && cur.until > now ? cur : { n: 0, until: now + windowSec * 1000 };
+    e.n += 1;
+    memHits.set(k, e);
+    return e.n;
+  }
+  try {
+    const [n] = await redis([
+      ['INCR', k],
+      ['EXPIRE', k, String(windowSec), 'NX'],
+    ]);
+    return Number(n) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearFails(key: string): Promise<void> {
+  const k = `${P}fail:${key}`;
+  if (!getUpstashConfig()) {
+    memHits.delete(k);
+    return;
+  }
+  try {
+    await redis([['DEL', k]]);
+  } catch {
+    // ignore
+  }
+}

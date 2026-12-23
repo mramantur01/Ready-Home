@@ -21,8 +21,11 @@ import {
   deletePhoto,
   getPhoto,
   getStats,
+  clearFails,
+  failCount,
   getSecret,
   hitLimit,
+  recordFail,
   incrStat,
   setSecret,
   putPhoto,
@@ -305,6 +308,15 @@ export function createApp() {
       );
   }
 
+  // Brute-force protection: 5 wrong passwords from one address → 15 minutes pause.
+  const LOGIN_MAX_FAILS = 5;
+  const LOGIN_LOCK_SEC = 15 * 60;
+  const ipKey = (req: express.Request) => {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    return crypto.createHash('sha256').update(`rh-login:${ip}`).digest('hex').slice(0, 24);
+  };
+  const LOCKED_MSG = 'Слишком много неверных попыток. Подождите 15 минут и попробуйте снова.';
+
   // ------------------------------------------------------------------
   // ADMIN STATUS, FIRST-RUN CLAIM & LOGIN (/api/login)
   // ------------------------------------------------------------------
@@ -363,6 +375,11 @@ export function createApp() {
       res.status(401).json({ error: 'Введите пароль администратора.' });
       return;
     }
+    const lockKey = `admin:${ipKey(req)}`;
+    if ((await failCount(lockKey)) >= LOGIN_MAX_FAILS) {
+      res.status(429).json({ error: LOCKED_MSG });
+      return;
+    }
     const db = await getDb();
     const envPass = (process.env.ADMIN_PASSWORD || '').trim();
     let valid = false;
@@ -373,9 +390,14 @@ export function createApp() {
     }
     if (!valid) {
       await authDelay();
-      res.status(401).json({ error: 'Неверный пароль администратора.' });
+      const fails = await recordFail(lockKey, LOGIN_LOCK_SEC);
+      if (fails === LOGIN_MAX_FAILS) {
+        void sendTelegramNotification('⚠️ READY HOME: 5 неверных паролей подряд при входе в админку. Вход с этого адреса заблокирован на 15 минут.');
+      }
+      res.status(fails >= LOGIN_MAX_FAILS ? 429 : 401).json({ error: fails >= LOGIN_MAX_FAILS ? LOCKED_MSG : 'Неверный пароль администратора.' });
       return;
     }
+    await clearFails(lockKey);
     const token = signSessionToken({
       role: 'admin',
       exp: Date.now() + ADMIN_TTL_SEC * 1000,
@@ -651,12 +673,19 @@ export function createApp() {
         res.status(401).json({ error: 'Введите телефон и пароль.' });
         return;
       }
+      const lockKey = `client:${ipKey(req)}`;
+      if ((await failCount(lockKey)) >= LOGIN_MAX_FAILS) {
+        res.status(429).json({ error: LOCKED_MSG });
+        return;
+      }
       const account = db.clients[phone];
       if (!account || !verifyPassword(password, account.passwordHash)) {
         await authDelay();
-        res.status(401).json({ error: 'Неверный номер телефона или пароль.' });
+        const fails = await recordFail(lockKey, LOGIN_LOCK_SEC);
+        res.status(fails >= LOGIN_MAX_FAILS ? 429 : 401).json({ error: fails >= LOGIN_MAX_FAILS ? LOCKED_MSG : 'Неверный номер телефона или пароль.' });
         return;
       }
+      await clearFails(lockKey);
       const token = signSessionToken({
         role: 'client',
         phone: account.phone,

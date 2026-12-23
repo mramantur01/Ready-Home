@@ -6,9 +6,10 @@ interface SmartImageProps {
   alt: string;
   className?: string;
   fallbackLabel?: string;
+  priority?: boolean; // first-screen image: load right away
 }
 
-export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartImageProps) {
+export function SmartImage({ src, alt, className = '', fallbackLabel, priority = false }: SmartImageProps) {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -31,6 +32,9 @@ export function SmartImage({ src, alt, className = '', fallbackLabel }: SmartIma
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
+      {...(priority ? { fetchPriority: 'high' as const } : {})}
       onError={() => setFailed(true)}
       className={className}
     />
