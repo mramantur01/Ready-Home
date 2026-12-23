@@ -135,3 +135,26 @@ test('price list survives an Excel CSV round trip and applies edits by code', as
   assert.equal(res.items.find((i) => i.id === 'w-new')?.name.ru, 'Монтаж "полки"');
   assert.equal(DEFAULT_PRICE_LIST[0].workPrice, first.workPrice); // original untouched
 });
+
+test('stage acceptance act includes the stage and escapes client text', async () => {
+  const { buildStageActHtml } = await import('../src/data/contractPrint.ts');
+  const { DEFAULT_SITE_CONTENT } = await import('../src/data/defaultContent.ts');
+  const booking = {
+    id: 'RH-123456',
+    clientName: '<b>Айгуль</b>',
+    phone: '+996 555 000 111',
+    complexOrDistrict: 'Джал',
+    addressDetails: 'кв. 5',
+    areaSqm: 56,
+    project: {
+      startedAt: '2026-12-01T00:00:00Z',
+      stages: [{ id: 'st-1', name: 'Плитка', amountKgs: 120000, paidKgs: 60000, status: 'accepted', acceptedAt: '2026-12-20T09:00:00Z', photos: [] }],
+    },
+  } as unknown as import('../src/types.ts').BookingRecord;
+  const html = buildStageActHtml(booking, 'st-1', DEFAULT_SITE_CONTENT);
+  assert.match(html, /АКТ ПРИЁМКИ/);
+  assert.match(html, /«Плитка»/);
+  assert.match(html, /120\s000 сом/);
+  assert.ok(!html.includes('<b>Айгуль</b>'));
+  assert.equal(buildStageActHtml(booking, 'missing', DEFAULT_SITE_CONTENT), '');
+});

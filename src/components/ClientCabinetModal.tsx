@@ -16,6 +16,7 @@ import type { BookingRecord, ClientProfile, Lang, SiteContent } from '../types.t
 import { formatKgs, PROPERTY_LABELS, STATUS_LABELS, TIER_LABELS } from '../i18n.ts';
 import { apiFetch, setClientToken } from '../apiClient.ts';
 import { ProjectTimeline } from './ProjectTimeline.tsx';
+import { ClientDocuments } from './ClientDocuments.tsx';
 import { ReferralCard } from './ReferralCard.tsx';
 
 interface ClientCabinetModalProps {
@@ -553,6 +554,7 @@ export function ClientCabinetModal({
                             lang={lang}
                             onUpdated={(nb) => onAuthChange(profile, bookings.map((x) => (x.id === nb.id ? nb : x)))}
                           />
+                          <ClientDocuments booking={b} content={content} lang={lang} onWarranty={() => setCertificateBooking(b)} />
                         </div>
                       ))}
                     </div>

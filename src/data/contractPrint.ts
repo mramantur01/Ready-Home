@@ -110,3 +110,56 @@ export function openContract(b: BookingRecord, content: SiteContent): void {
   window.open(url, '_blank');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+// Act of acceptance for one renovation stage, after the client accepted it in the cabinet.
+export function buildStageActHtml(b: BookingRecord, stageId: string, content: SiteContent): string {
+  const stage = b.project?.stages.find((s) => s.id === stageId);
+  if (!stage) return '';
+  const idx = (b.project?.stages.indexOf(stage) ?? 0) + 1;
+  const date = stage.acceptedAt ? new Date(stage.acceptedAt).toLocaleDateString('ru-RU') : BLANK;
+  const lines =
+    b.workEstimate?.lines
+      .filter((l) => l.stage === stage.id)
+      .map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty.toLocaleString('ru-RU')} ${WORK_UNIT_LABELS[l.unit].ru}</td></tr>`)
+      .join('') || '';
+  return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Акт приёмки — ${esc(b.id)}, этап ${idx}</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  body { font-family: "Times New Roman", Georgia, serif; font-size: 13px; color: #111; line-height: 1.5; margin: 0; padding: 16px; }
+  h1 { font-size: 17px; text-align: center; margin: 0 0 4px; }
+  .c { text-align: center; color: #444; margin: 0 0 16px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  td, th { border: 1px solid #999; padding: 4px 6px; text-align: left; vertical-align: top; }
+  .n { text-align: right; white-space: nowrap; }
+  .blank { display: inline-block; min-width: 120px; border-bottom: 1px solid #111; }
+  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 28px; }
+  .muted { color: #555; font-size: 12px; }
+</style></head><body>
+<h1>АКТ ПРИЁМКИ ВЫПОЛНЕННЫХ РАБОТ</h1>
+<p class="c">по заявке ${esc(b.id)} · этап ${idx}: «${esc(stage.name)}» · г. Бишкек, ${date}</p>
+<p>Заказчик ${esc(b.clientName)} (${esc(b.phone)}) принял, а подрядчик READY HOME сдал работы этапа «${esc(stage.name)}» по объекту:
+${esc(b.complexOrDistrict)}${b.addressDetails ? ', ' + esc(b.addressDetails) : ''}${b.areaSqm ? `, ${b.areaSqm} м²` : ''}.</p>
+${lines ? `<table><tr><th>Работа</th><th class="n">Объём</th></tr>${lines}</table>` : ''}
+<table>
+  <tr><td>Стоимость этапа по смете</td><td class="n">${kgs(stage.amountKgs)}</td></tr>
+  <tr><td>Оплачено по этапу</td><td class="n">${kgs(stage.paidKgs)}</td></tr>
+  <tr><td>Фотоотчёт в личном кабинете</td><td class="n">${stage.photos.length} фото</td></tr>
+</table>
+<p>Работы выполнены в полном объёме, заказчик претензий по объёму и качеству не имеет. Приёмка подтверждена заказчиком в личном
+кабинете на сайте ${stage.acceptedAt ? new Date(stage.acceptedAt).toLocaleString('ru-RU') : ''}. Гарантийные обязательства — по договору.</p>
+<div class="sign">
+  <div><b>Подрядчик</b><br>READY HOME<br>${esc(content.contacts.phone)}<br><br>_______________ / ${BLANK}</div>
+  <div><b>Заказчик</b><br>${esc(b.clientName)}<br><br><br>_______________ / ${BLANK}</div>
+</div>
+<p class="muted">Документ сформирован на сайте READY HOME. Подписывается сторонами на бумаге при необходимости.</p>
+<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script>
+</body></html>`;
+}
+
+export function openHtmlDocument(html: string): boolean {
+  if (!html) return false;
+  const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  const win = window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return Boolean(win);
+}
