@@ -14,6 +14,7 @@ export interface DatabaseState {
   reviews: ReviewItem[];
   claimedAdminHash?: string;
   adminNotes?: Record<string, string>; // booking id → internal note (admin only)
+  reminders?: Record<string, string>; // booking id → ISO time to call back (admin only)
 }
 
 // ------------------------------------------------------------------
@@ -33,6 +34,7 @@ const K = {
   clients: `${P}clients`,
   reviews: `${P}reviews`,
   notes: `${P}notes`,
+  reminders: `${P}reminders`,
   admin: `${P}admin`,
   legacy: `${P}state:v1`,
   backup: (day: string) => `${P}backup:${day}`,
@@ -83,6 +85,7 @@ function normalizeState(raw: Partial<DatabaseState>): DatabaseState {
     reviews: Array.isArray(raw.reviews) ? raw.reviews : init.reviews,
     claimedAdminHash: typeof raw.claimedAdminHash === 'string' ? raw.claimedAdminHash : undefined,
     adminNotes: raw.adminNotes && typeof raw.adminNotes === 'object' ? raw.adminNotes : {},
+    reminders: raw.reminders && typeof raw.reminders === 'object' ? raw.reminders : {},
   };
 }
 
@@ -93,6 +96,7 @@ interface Snapshot {
   clients: Map<string, string>;
   reviews: Map<string, string>;
   notes: Map<string, string>;
+  reminders: Map<string, string>;
   admin: string;
 }
 const snapshots = new WeakMap<DatabaseState, Snapshot>();
@@ -104,6 +108,7 @@ function takeSnapshot(state: DatabaseState): Snapshot {
     clients: new Map(Object.entries(state.clients).map(([k, v]) => [k, JSON.stringify(v)])),
     reviews: new Map(state.reviews.map((r) => [r.id, JSON.stringify(r)])),
     notes: new Map(Object.entries(state.adminNotes || {})),
+    reminders: new Map(Object.entries(state.reminders || {})),
     admin: state.claimedAdminHash || '',
   };
 }
@@ -133,6 +138,7 @@ function fullWriteCommands(state: DatabaseState): string[][] {
   for (const [phone, c] of Object.entries(state.clients)) cmds.push(['HSET', K.clients, phone, JSON.stringify(c)]);
   for (const r of state.reviews) cmds.push(['HSET', K.reviews, r.id, JSON.stringify(r)]);
   for (const [id, note] of Object.entries(state.adminNotes || {})) cmds.push(['HSET', K.notes, id, note]);
+  for (const [id, at] of Object.entries(state.reminders || {})) cmds.push(['HSET', K.reminders, id, at]);
   if (state.claimedAdminHash) cmds.push(['SET', K.admin, state.claimedAdminHash]);
   cmds.push(['SET', K.marker, LAYOUT_VERSION]);
   return cmds;
@@ -140,7 +146,7 @@ function fullWriteCommands(state: DatabaseState): string[][] {
 
 async function readUpstash(): Promise<DatabaseState | null> {
   if (!getUpstashConfig()) return null;
-  const [marker, content, bookings, clients, reviews, notes, admin] = await redis([
+  const [marker, content, bookings, clients, reviews, notes, admin, reminders] = await redis([
     ['GET', K.marker],
     ['GET', K.content],
     ['HGETALL', K.bookings],
@@ -148,6 +154,7 @@ async function readUpstash(): Promise<DatabaseState | null> {
     ['HGETALL', K.reviews],
     ['HGETALL', K.notes],
     ['GET', K.admin],
+    ['HGETALL', K.reminders],
   ]);
 
   if (marker !== LAYOUT_VERSION) {
@@ -179,6 +186,7 @@ async function readUpstash(): Promise<DatabaseState | null> {
     reviews: reviewList,
     claimedAdminHash: typeof admin === 'string' ? admin : undefined,
     adminNotes: Object.fromEntries(hashToMap(notes)),
+    reminders: Object.fromEntries(hashToMap(reminders)),
   });
   snapshots.set(state, takeSnapshot(state));
   return state;
@@ -202,6 +210,7 @@ async function writeUpstash(state: DatabaseState): Promise<boolean> {
         ...diffCommands(K.clients, before.clients, after.clients),
         ...diffCommands(K.reviews, before.reviews, after.reviews),
         ...diffCommands(K.notes, before.notes, after.notes),
+        ...diffCommands(K.reminders, before.reminders, after.reminders),
         ...(before.admin !== after.admin ? [after.admin ? ['SET', K.admin, after.admin] : ['DEL', K.admin]] : []),
       ]
     : fullWriteCommands(state);

@@ -350,6 +350,7 @@ export interface BookingRecord {
   visual3D?: Visual3DConfig;
   workEstimate?: WorkEstimate;
   adminNote?: string; // only in admin API responses
+  remindAt?: string; // admin-only: when to call the client back (ISO)
   source?: 'quick'; // "перезвоните мне" request without an account or a chosen date
   contactMethod?: 'call' | 'whatsapp' | 'telegram';
   project?: ProjectProgress; // renovation progress shown in the client cabinet

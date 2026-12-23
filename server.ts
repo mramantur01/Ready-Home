@@ -831,9 +831,10 @@ export function createApp() {
     }
     const db = await getDb();
     const notes = db.adminNotes || {};
+    const reminders = db.reminders || {};
     const sorted = [...db.bookings]
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((b) => (notes[b.id] ? { ...b, adminNote: notes[b.id] } : b));
+      .map((b) => ({ ...b, adminNote: notes[b.id] || undefined, remindAt: reminders[b.id] || undefined }));
     res.json({ bookings: sorted });
   });
 
@@ -1387,6 +1388,12 @@ export function createApp() {
         void sendTelegramNotification(`📋 ${target.id}: этап «${ready[0].name}» отмечен готовым — ждём приёмки клиентом ${target.clientName}.`);
       }
     }
+    if (typeof req.body?.remindAt === 'string') {
+      db.reminders = db.reminders || {};
+      const at = req.body.remindAt.trim();
+      if (at && !Number.isNaN(Date.parse(at))) db.reminders[id] = new Date(at).toISOString();
+      else delete db.reminders[id];
+    }
     if (typeof req.body?.note === 'string') {
       db.adminNotes = db.adminNotes || {};
       const note = clampStr(req.body.note, 2000);
@@ -1394,8 +1401,7 @@ export function createApp() {
       else delete db.adminNotes[id];
     }
     await saveDb(db);
-    const note = db.adminNotes?.[id];
-    res.json({ ok: true, booking: note ? { ...target, adminNote: note } : target });
+    res.json({ ok: true, booking: { ...target, adminNote: db.adminNotes?.[id] || undefined, remindAt: db.reminders?.[id] || undefined } });
   });
 
   // ------------------------------------------------------------------
@@ -1411,6 +1417,45 @@ export function createApp() {
       return;
     }
     res.json({ ok: true, key: await storeDailyBackup() });
+  });
+
+  // 08:00 Bishkek: today's measurements and who to call back, to Telegram.
+  app.get('/api/cron/digest', async (req, res) => {
+    const secret = (process.env.CRON_SECRET || '').trim();
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+      res.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+    const db = await getDb();
+    const today = new Date(Date.now() + 6 * 3600_000).toISOString().slice(0, 10);
+    const endOfToday = Date.parse(`${today}T23:59:59Z`) - 6 * 3600_000;
+    const visits = db.bookings
+      .filter((b) => b.date === today && b.status !== 'cancelled')
+      .sort((a, b) => a.time.localeCompare(b.time))
+      .map((b) => `• ${b.time} — ${b.clientName}, ${b.phone}, ${b.complexOrDistrict} (${b.masterName})`);
+    const calls = Object.entries(db.reminders || {})
+      .filter(([, at]) => Date.parse(at) <= endOfToday)
+      .map(([id, at]) => {
+        const b = db.bookings.find((x) => x.id === id);
+        const t = new Date(Date.parse(at) + 6 * 3600_000).toISOString().slice(11, 16);
+        const late = Date.parse(at) < Date.parse(`${today}T00:00:00Z`) - 6 * 3600_000 ? ' (просрочено)' : '';
+        return b ? `• ${t}${late} — ${b.clientName}, ${b.phone} (${id})` : '';
+      })
+      .filter(Boolean);
+    const fresh = db.bookings.filter((b) => b.status === 'pending' && b.source === 'quick').length;
+    if (visits.length || calls.length || fresh) {
+      await sendTelegramNotification(
+        [
+          `☀️ READY HOME, ${today}`,
+          visits.length ? `Замеры сегодня:\n${visits.join('\n')}` : 'Замеров сегодня нет.',
+          calls.length ? `Перезвонить:\n${calls.join('\n')}` : '',
+          fresh ? `Новых заявок «перезвонить» в работе: ${fresh}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+      );
+    }
+    res.json({ ok: true, visits: visits.length, calls: calls.length });
   });
 
   app.get('/api/backup', async (req, res) => {

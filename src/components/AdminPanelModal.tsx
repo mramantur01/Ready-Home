@@ -29,6 +29,7 @@ import { TelegramSettings } from './TelegramSettings.tsx';
 import { PlaceholderChecklist } from './PlaceholderChecklist.tsx';
 import { ClientMessageButtons } from './ClientMessageButtons.tsx';
 import { CalendarLinks } from './CalendarLinks.tsx';
+import { CrmPipeline, DueCalls } from './CrmPipeline.tsx';
 import { ProjectEditor } from './ProjectEditor.tsx';
 import { PortfolioEditor } from './PortfolioEditor.tsx';
 import { openContract } from '../data/contractPrint.ts';
@@ -213,7 +214,20 @@ export function AdminPanelModal({
 
   const [projectOpen, setProjectOpen] = useState<string | null>(null);
 
-  const handleBookingPatch = async (id: string, change: { masterId?: string; note?: string }, okMsg: string) => {
+  const [crmView, setCrmView] = useState<'list' | 'pipeline'>('list');
+
+  // Jump to one booking in the list view (from reminders or the funnel).
+  const openBooking = (id: string) => {
+    setCrmView('list');
+    setStatusFilter('all');
+    setSearch(id);
+  };
+
+  const handleBookingPatch = async (
+    id: string,
+    change: { masterId?: string; note?: string; remindAt?: string },
+    okMsg: string,
+  ) => {
     const res = await apiFetch<{ ok?: boolean; booking?: BookingRecord }>('/api/bookings', {
       method: 'PATCH',
       auth: 'admin',
@@ -470,6 +484,7 @@ export function AdminPanelModal({
               {activeTab === 'crm' && (
                 <div className="space-y-4">
                   <PlaceholderChecklist content={draft} reviews={adminReviews} goTo={(t) => setActiveTab(t)} />
+                  <DueCalls bookings={bookings} onOpen={openBooking} />
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <div className="p-4 rounded-2xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-white/10">
                       <div className="text-xs text-slate-500">Всего заявок</div>
@@ -529,7 +544,27 @@ export function AdminPanelModal({
                     </button>
                   </div>
 
-                  {filteredBookings.length === 0 ? (
+                  <div className="flex gap-1 bg-slate-100 dark:bg-white/5 rounded-xl p-1 w-fit text-xs font-semibold" role="tablist">
+                    {([
+                      ['list', 'Список'],
+                      ['pipeline', 'Воронка'],
+                    ] as const).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="tab"
+                        aria-selected={crmView === v}
+                        onClick={() => setCrmView(v)}
+                        className={`px-3 py-1.5 rounded-lg cursor-pointer ${crmView === v ? 'bg-amber-500 text-slate-950' : 'text-slate-600 dark:text-slate-300'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {crmView === 'pipeline' ? (
+                    <CrmPipeline bookings={filteredBookings} onStatus={(id, st) => void handleStatusUpdate(id, st)} onOpen={openBooking} />
+                  ) : filteredBookings.length === 0 ? (
                     <div className="p-8 text-center text-sm text-slate-500 border border-dashed border-slate-300 dark:border-white/10 rounded-2xl">
                       Заявок пока нет. Новые заявки от клиентов сразу появятся здесь.
                     </div>
@@ -572,6 +607,24 @@ export function AdminPanelModal({
                                 3D-проект: {b.visual3D.roomType} / {b.visual3D.wallFinish} / {b.visual3D.floorFinish}
                               </div>
                             )}
+                            <label className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              <span>Перезвонить:</span>
+                              <input
+                                type="datetime-local"
+                                defaultValue={
+                                  b.remindAt
+                                    ? new Date(Date.parse(b.remindAt) - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+                                    : ''
+                                }
+                                onBlur={(e) => {
+                                  const v = e.target.value ? new Date(e.target.value).toISOString() : '';
+                                  if (v !== (b.remindAt || '')) {
+                                    void handleBookingPatch(b.id, { remindAt: v }, v ? 'Напоминание сохранено.' : 'Напоминание убрано.');
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg bg-white dark:bg-[#192540] border border-slate-200 dark:border-white/15 text-xs text-slate-900 dark:text-white"
+                              />
+                            </label>
                             <textarea
                               defaultValue={b.adminNote || ''}
                               placeholder="Заметка для команды (клиент её не видит)"
